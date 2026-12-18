@@ -24,6 +24,7 @@
 #define MATERIAL_H
 
 #include <string>
+#include <vector>
 #include <glm/glm.hpp>
 
 /**
@@ -88,7 +89,11 @@ public:
      */
     void unbind() const;
     
+#ifdef VIBE_VULKAN
+    std::vector<unsigned char> pixels;
+#else
 private:
+#endif
     int width, height, nrChannels;  ///< Image dimensions and channel count
 };
 
@@ -110,6 +115,8 @@ public:
     
     // Transparency (glTF alpha + KHR_materials_transmission). Transparent materials are
     // skipped by the deferred G-buffer pass and drawn in a separate forward refraction pass.
+    bool castsShadow = true;
+    float alphaCutoff = 0.0f;   ///< glTF MASK threshold, zero for opaque materials
     float opacity = 1.0f;       ///< Base-color alpha (alphaMode BLEND); 1 = fully opaque
     float transmission = 0.0f;  ///< Fraction of light refracted through the surface (glass)
     float ior = 1.5f;           ///< Index of refraction for the refraction bend

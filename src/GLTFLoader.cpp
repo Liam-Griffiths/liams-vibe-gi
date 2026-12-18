@@ -92,6 +92,7 @@ Material* buildMaterial(cgltf_material* gmat, const std::string& baseDir, GLTFMo
         // Transparency: alphaMode BLEND uses base-color alpha; KHR_materials_transmission
         // (+ KHR_materials_ior) describe refractive glass. Both route to the forward pass.
         if (gmat->alpha_mode != cgltf_alpha_mode_blend) mat->opacity = 1.0f; // opaque/mask are not blended
+        if (gmat->alpha_mode == cgltf_alpha_mode_mask) mat->alphaCutoff = gmat->alpha_cutoff;
         if (gmat->has_transmission) mat->transmission = gmat->transmission.transmission_factor;
         if (gmat->has_ior) mat->ior = gmat->ior.ior;
 

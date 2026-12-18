@@ -17,7 +17,7 @@ static void require(bool ok, const char* message) {
 }
 
 static void check() {
-    Scene scene(Scene::DEFAULT_LIGHTBOX);
+    Scene scene(Scene::CORNELL_BOX);
     scene.entities.clear();
     RadianceCascades gi;
     ShadowMap shadows;

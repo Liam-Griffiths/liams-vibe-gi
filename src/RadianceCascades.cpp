@@ -39,7 +39,7 @@ RadianceCascades::~RadianceCascades() {
 bool RadianceCascades::Surface::operator==(const Surface& s) const {
     return mesh == s.mesh && model == s.model && albedo == s.albedo &&
            emission == s.emission && tiling == s.tiling && metallic == s.metallic &&
-           colorMap == s.colorMap && metalMap == s.metalMap && emissionMap == s.emissionMap;
+           alphaCutoff == s.alphaCutoff && colorMap == s.colorMap && metalMap == s.metalMap && emissionMap == s.emissionMap;
 }
 
 void RadianceCascades::update(const Scene& scene, int quality, glm::vec3 light, glm::vec3 color,
@@ -67,16 +67,18 @@ void RadianceCascades::update(const Scene& scene, int quality, glm::vec3 light, 
         pending.push_back({mesh->mesh, transform->getModelMatrix(),
             m ? m->baseColor : mesh->color, m ? m->emission : glm::vec3(0),
             m ? m->tiling : glm::vec2(1), m ? m->metallic : 0.0f,
+            m ? m->alphaCutoff : 0.0f,
             m && m->albedoMap ? m->albedoMap->id : 0,
             m && m->metallicMap ? m->metallicMap->id : 0,
             m && m->emissionMap ? m->emissionMap->id : 0});
     }
     int count = sizes[std::clamp(quality, 0, 4)];
-    if (valid && probes == count && light == lightPos && color == lightColor &&
+    if (valid && directionalSun == scene.hasSun() && probes == count && light == lightPos && color == lightColor &&
         radius == lightRadius && sky == skyStrength && lightSpace == shadowMatrix &&
         surfaces == pending) return;
 
     surfaces.swap(pending);
+    directionalSun = scene.hasSun();
     lightPos = light;
     lightColor = color;
     lightRadius = radius;
@@ -154,6 +156,7 @@ void RadianceCascades::voxelize(unsigned shadow) {
     inject.setVec3("origin", origin);
     inject.setFloat("extent", extent);
     inject.setMat4("lightSpace", shadowMatrix);
+    inject.setBool("directionalSun", directionalSun);
     inject.setVec3("lightPos", lightPos);
     inject.setVec3("lightColor", lightColor);
     inject.setFloat("lightRadius", lightRadius);
@@ -165,6 +168,7 @@ void RadianceCascades::voxelize(unsigned shadow) {
         inject.setVec3("emission", s.emission);
         inject.setFloat("metallic", s.metallic);
         inject.setVec2("tiling", s.tiling);
+        inject.setFloat("alphaCutoff", s.alphaCutoff);
         inject.setInt("maps", (s.colorMap ? 1 : 0) | (s.metalMap ? 2 : 0) | (s.emissionMap ? 4 : 0));
         unsigned unit = 0;
         for (auto tex : {s.colorMap, s.metalMap, s.emissionMap}) {

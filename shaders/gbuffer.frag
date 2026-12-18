@@ -31,6 +31,7 @@ uniform float heightScale;
 
 // Texture uniforms
 uniform bool hasAlbedoMap;
+uniform float alphaCutoff;
 uniform bool hasNormalMap;
 uniform bool hasRoughnessMap;
 uniform bool hasMetallicMap;
@@ -149,7 +150,9 @@ void main()
     // Calculate albedo (either from texture or material/object color)
     vec3 albedo;
     if (hasMaterial && hasAlbedoMap) {
-        albedo = texture(albedoMap, finalTexCoords).rgb * materialBaseColor;
+        vec4 texel = texture(albedoMap, finalTexCoords);
+        if (texel.a < alphaCutoff) discard;
+        albedo = texel.rgb * materialBaseColor;
     } else if (hasMaterial) {
         albedo = materialBaseColor;
     } else {

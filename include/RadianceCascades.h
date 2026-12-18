@@ -26,7 +26,7 @@ private:
         glm::mat4 model;
         glm::vec3 albedo, emission;
         glm::vec2 tiling;
-        float metallic;
+        float metallic, alphaCutoff;
         unsigned colorMap, metalMap, emissionMap;
         bool operator==(const Surface&) const;
     };
@@ -38,6 +38,7 @@ private:
     unsigned builds = 0, timer = 0;
     bool timerPending = false;
     float solveMs = 0;
+    bool directionalSun = false;
     bool valid = false;
     unsigned rasterFBO = 0, voxels = 0, atlas[2]{};
     Shader clearGrid{"shaders/clear_grid.comp"};

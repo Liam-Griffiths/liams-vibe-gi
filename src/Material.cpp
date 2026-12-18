@@ -14,6 +14,29 @@ Texture::Texture(const std::string& path, const std::string& type)
     loadFromFile(path);
 }
 
+#ifdef VIBE_VULKAN
+Texture::~Texture() = default;
+
+bool Texture::loadFromFile(const std::string& filename) {
+    path = filename;
+    stbi_set_flip_vertically_on_load(true);
+    int w, h, components;
+    auto* bytes = stbi_load(filename.c_str(), &w, &h, &components, 4);
+    if (!bytes) return false;
+    bool loaded = loadFromMemory(bytes, w, h, 4);
+    stbi_image_free(bytes);
+    return loaded;
+}
+
+bool Texture::loadFromMemory(const unsigned char* bytes, int w, int h, int channels) {
+    if (!bytes || w <= 0 || h <= 0 || (channels != 1 && channels != 4)) return false;
+    width = w;
+    height = h;
+    nrChannels = channels;
+    pixels.assign(bytes, bytes + size_t(w) * h * channels);
+    return true;
+}
+#else
 Texture::~Texture() {
     if (id != 0) {
         glDeleteTextures(1, &id);
@@ -93,6 +116,8 @@ void Texture::bind(unsigned int unit) const {
 void Texture::unbind() const {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
+
+#endif
 
 // Material implementation
 Material::Material() {
@@ -198,6 +223,7 @@ bool Material::loadPBRMaterial(const std::string& baseName) {
     return success;
 }
 
+#ifndef VIBE_VULKAN
 void Material::bindTextures() const {
     if (albedoMap) {
         albedoMap->bind(0);
@@ -240,6 +266,7 @@ void Material::setUniforms(unsigned int shaderId) const {
     glUniform1f(glGetUniformLocation(shaderId, "materialAO"), ambientOcclusion);
     glUniform3fv(glGetUniformLocation(shaderId, "materialEmission"), 1, &emission[0]);
     
+    glUniform1f(glGetUniformLocation(shaderId, "alphaCutoff"), alphaCutoff);
     // Set texture flags and bind textures
     glUniform1i(glGetUniformLocation(shaderId, "hasAlbedoMap"), albedoMap != nullptr);
     glUniform1i(glGetUniformLocation(shaderId, "hasNormalMap"), normalMap != nullptr);
@@ -284,4 +311,5 @@ void Material::setUniforms(unsigned int shaderId) const {
         glUniform1i(glGetUniformLocation(shaderId, "emissionMap"), 6);
         emissionMap->bind(6);
     }
-} 
+}
+#endif

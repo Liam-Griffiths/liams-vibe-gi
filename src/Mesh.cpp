@@ -21,9 +21,12 @@ Mesh::Mesh(std::vector<Vertex> verts) : vertices(verts) {
         for (const auto& v : vertices) r = std::max(r, glm::length(v.Position - boundsCenter));
         boundsRadius = r;
     }
+#ifndef VIBE_VULKAN
     setupMesh();
+#endif
 }
 
+#ifndef VIBE_VULKAN
 void Mesh::setupMesh() {
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
@@ -57,6 +60,8 @@ void Mesh::Draw(unsigned int shaderID) {
     glDrawArrays(GL_TRIANGLES, 0, static_cast<unsigned int>(vertices.size()));
     glBindVertexArray(0);
 }
+
+#endif
 
 std::unique_ptr<Mesh> Mesh::createSphere(float radius, int sectors, int stacks) {
     std::vector<Vertex> vertices;

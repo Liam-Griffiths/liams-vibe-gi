@@ -1,4 +1,5 @@
 #version 430 core
+uniform bool directionalSun;
 // Screen-space refraction for glass / alpha-blended materials. Samples the already-rendered
 // opaque scene (backgroundTex) behind the fragment, offset along the refracted view ray, and
 // tints/blurs it by the material. Output is opaque (alpha 1) - the "see-through" is faked by
@@ -58,7 +59,7 @@ void main()
                        + texture(backgroundTex, target - vec2(radius.x, -radius.y)).rgb) / 6.0;
     }
 
-    vec3 L = normalize((view * vec4(lightPos, 1.0)).xyz - ViewPos);
+    vec3 L = directionalSun ? normalize(mat3(view) * lightPos) : normalize((view * vec4(lightPos, 1.0)).xyz - ViewPos);
     vec3 key = lightColor / (1.0 + lightColor);
     float seeThrough = clamp(max(transmission, 1.0 - opacity), 0.0, 1.0);
     vec3 surface = baseColor * (0.15 + max(dot(N, L), 0.0) * key);

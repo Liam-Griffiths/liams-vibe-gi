@@ -54,7 +54,7 @@ void ShadowMap::update(const Scene& scene, Shader& shader, const glm::mat4& ligh
     pending.clear();
     for (const auto& entity : scene.entities) {
         auto* material = entity->getComponent<MaterialComponent>();
-        if (material && material->material && material->material->isTransparent()) continue;
+        if (material && material->material && (material->material->isTransparent() || !material->material->castsShadow)) continue;
         auto* mesh = entity->getComponent<MeshComponent>();
         auto* transform = entity->getComponent<TransformComponent>();
         if (mesh && mesh->mesh && transform)

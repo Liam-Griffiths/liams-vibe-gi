@@ -1,4 +1,6 @@
 #version 430 core
+uniform bool directionalSun;
+uniform float haze, hazePhase;
 out vec4 FragColor;
 
 in vec2 TexCoords;
@@ -112,6 +114,24 @@ float ShadowCalculation(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir, floa
     return shadow;
 }
 
+// Single scattering between the eye and the first opaque surface. Orthographic
+// projection lets us walk the shadow map with one constant step per view ray.
+vec3 sunlightInAir(vec3 surface, float distanceToEye) {
+    vec3 eye = (lightSpaceMatrix * vec4(viewPos, 1.0)).xyz * 0.5 + 0.5;
+    vec3 delta = surface * 0.5 + 0.5 - eye;
+    const int steps = 32;
+    vec3 stepUV = delta / float(steps);
+    // Interleave eight substeps with TAA. Keep the pattern stationary without history.
+    float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+    vec3 uv = eye + stepUV * fract(jitter + hazePhase * (5.0 / 8.0));
+    float lit = 0.0;
+    for (int i = 0; i < steps; ++i, uv += stepUV) {
+        if (all(greaterThanEqual(uv, vec3(0))) && all(lessThanEqual(uv, vec3(1))))
+            lit += textureLod(shadowMap, uv, 0.0);
+    }
+    return lightColor * (lit / float(steps)) * (1.0 - exp(-haze * distanceToEye));
+}
+
 // Soft area light attenuation - much more artistic and realistic
 float calculateSoftAttenuation(float distance, float radius) {
     // Smooth falloff that starts gentle and becomes more pronounced
@@ -197,8 +217,9 @@ void main()
     vec4 fragPosLightSpace = lightSpaceMatrix * invView * vec4(fragPos, 1.0);
     
     // Light direction in view space
-    vec3 lightDir = normalize((view * vec4(lightPos, 1.0)).xyz - fragPos);
-    float lightDistance = length((view * vec4(lightPos, 1.0)).xyz - fragPos);
+    vec3 toLight = directionalSun ? mat3(view) * lightPos : (view * vec4(lightPos, 1.0)).xyz - fragPos;
+    vec3 lightDir = normalize(toLight);
+    float lightDistance = directionalSun ? 0.0 : length(toLight);
     
     // Use new soft attenuation based on light radius
     float attenuation = calculateSoftAttenuation(lightDistance, lightRadius);
@@ -253,6 +274,9 @@ void main()
     // Add subtle direct emission contribution for surface visibility
     vec3 emission = texture(gEmission, TexCoords).rgb;
     
+    if (directionalSun && haze > 0.0 && any(greaterThan(lightColor, vec3(0))))
+        finalColor += sunlightInAir(fragPosLightSpace.xyz, length(fragPos));
+
     // Apply exposure BEFORE adding emission and tone mapping
     float exposure = 0.35; // Reduced base exposure
     finalColor *= exposure;

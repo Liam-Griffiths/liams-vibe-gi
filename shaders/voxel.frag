@@ -1,4 +1,5 @@
 #version 430 core
+uniform bool directionalSun;
 layout(r32ui, binding=0) uniform uimage3D field;
 layout(binding=0) uniform sampler2D colorMap;
 layout(binding=1) uniform sampler2D metalMap;
@@ -8,6 +9,7 @@ in vec3 volumePosition;
 in vec3 surfaceNormal;
 in vec2 texCoord;
 uniform int maps;
+uniform float alphaCutoff;
 uniform mat4 lightSpace;
 uniform vec3 origin, lightPos, lightColor, albedo, emission;
 uniform float extent, lightRadius, metallic;
@@ -16,19 +18,23 @@ void main() {
     ivec3 cell = ivec3(volumePosition * vec3(imageSize(field)));
     vec3 world = origin + extent * volumePosition;
     vec3 n = normalize(surfaceNormal);
-    vec3 toLight = lightPos - world;
+    vec3 toLight = directionalSun ? lightPos : lightPos - world;
     float dist = max(length(toLight), 1e-4);
     float cosine = max(dot(n, toLight / dist), 0.0);
     vec4 clip = lightSpace * vec4(world, 1);
     vec3 shadowUV = clip.xyz / clip.w * 0.5 + 0.5;
     shadowUV.z -= 0.0008;
     float visibility = texture(shadowMap, shadowUV);
-    float r = dist / max(lightRadius, 0.01);
+    float r = directionalSun ? 0.0 : dist / max(lightRadius, 0.01);
     float falloff = (1.0 - smoothstep(2.1, 3.0, r)) / (1.0 + 0.25 * r * r);
     vec3 base = albedo;
     float metal = metallic;
     vec3 glow = emission;
-    if ((maps & 1) != 0) base *= texture(colorMap, texCoord).rgb;
+    if ((maps & 1) != 0) {
+        vec4 texel = texture(colorMap, texCoord);
+        if (texel.a < alphaCutoff) discard;
+        base *= texel.rgb;
+    }
     if ((maps & 2) != 0) metal *= texture(metalMap, texCoord).r;
     if ((maps & 4) != 0) glow *= texture(glowMap, texCoord).rgb;
     vec3 outgoing = glow + lightColor * base * (1.0 - metal) * cosine * visibility * falloff / 3.141593;

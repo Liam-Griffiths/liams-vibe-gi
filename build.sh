@@ -11,7 +11,7 @@
 
 set -e  # Exit on any error
 
-PROJECT_NAME="vibe-gi"
+PROJECT_NAME="vibe-gi-vk"
 BUILD_DIR="build"
 CMAKE_BUILD_TYPE="Debug"
 CLEAN_BUILD=false
@@ -77,7 +77,7 @@ cd "$BUILD_DIR"
 
 # Configure with CMake
 echo "Configuring with CMake..."
-cmake -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" ..
+cmake -DBUILD_VULKAN=ON -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" ..
 
 # Build the project
 echo "Building project..."
@@ -88,5 +88,6 @@ echo "Build completed successfully!"
 # Run the executable if requested
 if [ "$RUN_AFTER_BUILD" = true ]; then
     echo "Running $PROJECT_NAME..."
-    ./"$PROJECT_NAME"
+    cd ..
+    "./$BUILD_DIR/$PROJECT_NAME"
 fi 

@@ -1,1095 +1,233 @@
-/**
- * Scene.cpp - Scene Management and Entity Setup Implementation
- * 
- * Implements the Scene class methods for managing entities and loading
- * different demo scenarios. The scene system uses the Entity-Component-System
- * (ECS) pattern to create flexible object composition.
- * 
- * Scene Loading Functions:
- * - loadTeapotLightbox(): Main demo scene with Utah teapot and PBR materials
- * - loadStoneFloorScene(): Demonstrates PBR textures on floor geometry
- * - loadShadowTestScene(): Multiple objects for shadow mapping tests
- * - loadDefaultLightbox(): Basic scene with simple geometry
- * 
- * Each scene configures:
- * - Geometry (meshes from OBJ files or procedural)
- * - Materials (PBR textures and properties)
- * - Lighting (point lights with position and properties)
- * - Camera (initial position and orientation)
- */
-
-#include "../include/Scene.h"
-#include "../include/TransformComponent.h"
-#include "../include/MeshComponent.h"
-#include "../include/MaterialComponent.h"
-#include "../include/LightComponent.h"
-#include "../scripts/Behaviour.h"
-#include "../scripts/RotationComponent.h"
-#include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
+#include "Scene.h"
+#include "LightComponent.h"
+#include "MaterialComponent.h"
+#include "MeshComponent.h"
+#include "TransformComponent.h"
+#include <glm/gtc/constants.hpp>
 #include <iostream>
 
-Scene::Scene(SceneType initial) : camera(glm::vec3(0.0f, 0.0f, 5.0f)), currentScene(initial) {
-    loadScene(initial);
-}
+namespace {
+using glm::vec3;
+const vec3 plaster(.78, .76, .71), graphite(.055, .064, .085), brass(.91, .54, .16);
 
-/**
- * Load Default Lightbox Scene
- * 
- * Creates a simple scene with basic cube geometry for testing fundamental
- * lighting and rendering functionality. Good starting point for debugging
- * rendering issues or testing new features.
- */
-void Scene::loadDefaultLightbox() {
-    // Clear any existing entities
-    entities.clear();
-
-    // Define cube geometry with positions and normals
-    // Using triangle list format for maximum compatibility
-    std::vector<Vertex> cubeVertices = {
-        // Back face (facing negative Z)
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-        // Front face (facing positive Z)
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-        // Left face (facing negative X)
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-        // Right face (facing positive X)
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-        // Bottom face (facing negative Y)
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-        // Top face (facing positive Y)
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
+// A unit-radius tube loop in the XY plane, shared by the portal and orrery.
+std::unique_ptr<Mesh> makeRing() {
+    constexpr int arcs = 112, sides = 16;
+    auto vertex = [](int i, int j) {
+        float a = glm::two_pi<float>() * i / arcs, b = glm::two_pi<float>() * j / sides;
+        vec3 radial(cos(a), sin(a), 0), tangent(-sin(a), cos(a), 0);
+        vec3 n = radial * std::cos(b) + vec3(0, 0, std::sin(b));
+        return Vertex{
+            radial + .035f * n, n, {float(i) / arcs, float(j) / sides}, tangent, glm::cross(n, tangent)};
     };
-    cubeMesh = std::make_unique<Mesh>(cubeVertices);
-
-    // Floor
-    auto floor = std::make_unique<Entity>();
-    floor->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -2.0f, 0.0f), glm::vec3(0.0f), glm::vec3(10.0f, 0.1f, 10.0f)));
-    floor->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(floor));
-
-    // Ceiling
-    auto ceiling = std::make_unique<Entity>();
-    ceiling->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(0.0f), glm::vec3(10.0f, 0.1f, 10.0f)));
-    ceiling->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(ceiling));
-
-    // Left wall (red)
-    auto leftWall = std::make_unique<Entity>();
-    leftWall->addComponent(std::make_unique<TransformComponent>(glm::vec3(-5.1f, 0.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.1f, 4.0f, 10.0f)));
-    leftWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.0f, 1.0f, 0.0f)));
-    entities.push_back(std::move(leftWall));
-
-    // Right wall (green)
-    auto rightWall = std::make_unique<Entity>();
-    rightWall->addComponent(std::make_unique<TransformComponent>(glm::vec3(5.1f, 0.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.1f, 4.0f, 10.0f)));
-    rightWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 0.0f, 0.0f)));
-    entities.push_back(std::move(rightWall));
-
-    // Back wall
-    auto backWall = std::make_unique<Entity>();
-    backWall->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 0.0f, -5.1f), glm::vec3(0.0f), glm::vec3(10.0f, 4.0f, 0.1f)));
-    backWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(backWall));
-
-    // Short box
-    auto shortBox = std::make_unique<Entity>();
-    shortBox->addComponent(std::make_unique<TransformComponent>(glm::vec3(2.0f, -1.5f, -2.0f), glm::vec3(0.0f, 18.0f, 0.0f), glm::vec3(2.0f, 1.0f, 2.0f)));
-    shortBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(shortBox));
-
-    // Tall box
-    auto tallBox = std::make_unique<Entity>();
-    tallBox->addComponent(std::make_unique<TransformComponent>(glm::vec3(-2.0f, -0.5f, 2.0f), glm::vec3(0.0f, -15.0f, 0.0f), glm::vec3(2.0f, 3.0f, 2.0f)));
-    tallBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(tallBox));
-
-    // Light
-    auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 0.0f, 0.0f)));
-    light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 1.0f), 3.0f));
-    lightMesh = Mesh::createSphere(0.1f, 20, 20);
-    light->addComponent(std::make_unique<MeshComponent>(lightMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(light));
-
-    // Position camera inside the box
-    camera.position = glm::vec3(0.0f, 0.0f, 8.0f);
-    camera.yaw = -90.0f;
-    camera.pitch = 0.0f;
-    camera.updateCameraVectors();
+    std::vector<Vertex> verts;
+    for (int i = 0; i < arcs; i++)
+        for (int j = 0; j < sides; j++) {
+            auto a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i + 1, j + 1), d = vertex(i, j + 1);
+            verts.insert(verts.end(), {a, b, c, a, c, d});
+        }
+    return std::make_unique<Mesh>(std::move(verts));
 }
 
-void Scene::loadShadowTestScene() {
+struct Finish {
+    vec3 color;
+    float roughness = .8f, metal = 0;
+    vec3 glow{0};
+    float transmission = 0;
+};
+Finish luminous(vec3 radiance) { return {vec3(.03), .8f, 0, radiance}; }
+} // namespace
+
+Scene::Scene(SceneType initial) : camera(vec3(0, 0, 5)) { loadScene(initial); }
+
+void Scene::loadScene(SceneType type) {
     entities.clear();
-
-    std::vector<Vertex> cubeVertices = {
-        // positions          // normals
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-    };
-    cubeMesh = std::make_unique<Mesh>(cubeVertices);
-
-    // Large ground plane
-    auto ground = std::make_unique<Entity>();
-    ground->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -2.0f, 0.0f), glm::vec3(0.0f), glm::vec3(8.0f, 0.1f, 8.0f)));
-    ground->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.8f, 0.8f, 0.8f))); // Light gray ground
-    entities.push_back(std::move(ground));
-
-    // Floating box (shadow caster)
-    auto floatingBox = std::make_unique<Entity>();
-    floatingBox->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(1.5f, 1.5f, 1.5f)));
-    floatingBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.7f, 0.3f, 0.3f))); // Reddish box
-    entities.push_back(std::move(floatingBox));
-
-    // Additional smaller box for more shadows
-    auto smallBox = std::make_unique<Entity>();
-    smallBox->addComponent(std::make_unique<TransformComponent>(glm::vec3(-2.0f, -0.5f, 1.0f), glm::vec3(0.0f, 30.0f, 0.0f), glm::vec3(0.8f, 1.0f, 0.8f)));
-    smallBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.3f, 0.7f, 0.3f))); // Greenish box
-    entities.push_back(std::move(smallBox));
-
-    // Another box for more interesting shadows
-    auto tallBox = std::make_unique<Entity>();
-    tallBox->addComponent(std::make_unique<TransformComponent>(glm::vec3(2.5f, 0.0f, -1.5f), glm::vec3(0.0f, -20.0f, 0.0f), glm::vec3(1.0f, 2.5f, 1.0f)));
-    tallBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.3f, 0.3f, 0.7f))); // Bluish box
-    entities.push_back(std::move(tallBox));
-
-    // Offset light source for dramatic shadows
-    auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(glm::vec3(3.0f, 4.0f, 2.0f))); // Offset light position
-    light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 0.9f), 4.0f, 5.0f)); // Larger radius for softer light
-    entities.push_back(std::move(light));
-
-    // Position camera for best shadow viewing (moved back for better view)
-    camera.position = glm::vec3(-4.0f, 2.5f, 8.0f);
-    camera.yaw = -45.0f;
-    camera.pitch = -15.0f;
-    camera.updateCameraVectors();
-}
-
-void Scene::loadTeapotLightbox() {
-    entities.clear();
-
-    std::cout << "Loading teapot lightbox scene..." << std::endl;
-
-    // Load the teapot mesh
-    std::cout << "Attempting to load teapot model from: models/teapot.obj" << std::endl;
-    teapotMesh = Mesh::loadFromOBJ("models/teapot.obj");
-    if (!teapotMesh) {
-        std::cerr << "Failed to load teapot model, falling back to cube" << std::endl;
-        // Fallback to a simple cube if teapot loading fails
-        std::vector<Vertex> cubeVertices = {
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-        };
-        teapotMesh = std::make_unique<Mesh>(cubeVertices);
-    }
-
-    // Load the bunny mesh
-    std::cout << "Attempting to load bunny model from: models/bunny.obj" << std::endl;
-    bunnyMesh = Mesh::loadFromOBJ("models/bunny.obj");
-    if (!bunnyMesh) {
-        std::cerr << "Failed to load bunny model, falling back to cube" << std::endl;
-        // Fallback to a simple cube if bunny loading fails
-        std::vector<Vertex> cubeVertices = {
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-        };
-        bunnyMesh = std::make_unique<Mesh>(cubeVertices);
-    }
-
-    // Load the dragon mesh
-    std::cout << "Attempting to load dragon model from: models/dragon.obj" << std::endl;
-    dragonMesh = Mesh::loadFromOBJ("models/dragon.obj");
-    if (!dragonMesh) {
-        std::cerr << "Failed to load dragon model, falling back to cube" << std::endl;
-        // Fallback to a simple cube if dragon loading fails
-        std::vector<Vertex> cubeVertices = {
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-        };
-        dragonMesh = std::make_unique<Mesh>(cubeVertices);
-    }
-
-    // Create cube mesh for walls
-    std::vector<Vertex> cubeVertices = {
-        // positions          // normals
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-    };
-    cubeMesh = std::make_unique<Mesh>(cubeVertices);
-
-    // Floor with stone texture - larger lightbox
-    floorMesh = Mesh::createPlane(25.0f, 25.0f, 8, 8); // Much larger floor for bigger lightbox
-    auto floor = std::make_unique<Entity>();
-    floor->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -3.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f))); // No rotation - plane should be horizontal by default
-    floor->addComponent(std::make_unique<MeshComponent>(floorMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f))); // White base color, will be overridden by material
-    auto stoneMaterial = MaterialComponent::createPBR("stone", glm::vec2(5.0f, 5.0f), 0.025f); // More tiling for larger floor
-    floor->addComponent(std::move(stoneMaterial));
-    entities.push_back(std::move(floor));
-
-    // Ceiling (light gray) - much larger and higher
-    auto ceiling = std::make_unique<Entity>();
-    ceiling->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 5.0f, 0.0f), glm::vec3(0.0f), glm::vec3(25.0f, 0.1f, 25.0f))); // Much bigger and higher
-    ceiling->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.9f, 0.9f, 0.9f)));
-    entities.push_back(std::move(ceiling));
-
-    // Left wall (green) - much taller and longer
-    auto leftWall = std::make_unique<Entity>();
-    leftWall->addComponent(std::make_unique<TransformComponent>(glm::vec3(-12.6f, 1.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.1f, 8.0f, 25.0f))); // Much taller and longer
-    leftWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.12f, 0.45f, 0.15f))); // Classic green
-    entities.push_back(std::move(leftWall));
-
-    // Right wall (red) - much taller and longer
-    auto rightWall = std::make_unique<Entity>();
-    rightWall->addComponent(std::make_unique<TransformComponent>(glm::vec3(12.6f, 1.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.1f, 8.0f, 25.0f))); // Much taller and longer
-    rightWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.7f, 0.12f, 0.15f))); // Classic red
-    entities.push_back(std::move(rightWall));
-
-    // Back wall (white) - much taller and wider
-    auto backWall = std::make_unique<Entity>();
-    backWall->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 1.0f, -12.6f), glm::vec3(0.0f), glm::vec3(25.0f, 8.0f, 0.1f))); // Much taller and wider
-    backWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.9f, 0.9f, 0.9f)));
-    entities.push_back(std::move(backWall));
-
-    // Center teapot (main subject) - larger scale for bigger room
-    auto centerTeapot = std::make_unique<Entity>();
-    centerTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -1.8f, 0.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.2f, 1.2f, 1.2f))); // Larger scale
-    centerTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.7f, 0.7f, 0.9f))); // Light blue
-    entities.push_back(std::move(centerTeapot));
-
-    // Left bunny (yellow, scaled up 2x larger)
-    auto leftBunny = std::make_unique<Entity>();
-    leftBunny->addComponent(std::make_unique<TransformComponent>(glm::vec3(-3.5f, -2.0f, -1.5f), glm::vec3(0.0f, 30.0f, 0.0f), glm::vec3(1.8f, 1.8f, 1.8f))); // 2x larger than before
-    leftBunny->addComponent(std::make_unique<MeshComponent>(bunnyMesh.get(), glm::vec3(1.0f, 1.0f, 0.0f))); // Yellow
-    entities.push_back(std::move(leftBunny));
-
-    // Right teapot (scaled up for bigger room)
-    auto rightTeapot = std::make_unique<Entity>();
-    rightTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(3.5f, -2.0f, 1.5f), glm::vec3(0.0f, -45.0f, 0.0f), glm::vec3(0.9f, 0.9f, 0.9f))); // Larger
-    rightTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.3f, 0.8f, 0.4f))); // Green
-    entities.push_back(std::move(rightTeapot));
-
-    // Back teapot (larger for bigger room)
-    auto backTeapot = std::make_unique<Entity>();
-    backTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -2.2f, -3.5f), glm::vec3(0.0f, 180.0f, 0.0f), glm::vec3(0.7f, 0.7f, 0.7f))); // Larger
-    backTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.8f, 0.3f, 0.8f))); // Purple
-    entities.push_back(std::move(backTeapot));
-
-    // Tiny green dragon with rotation behavior
-    auto dragon = std::make_unique<Entity>();
-    dragon->addComponent(std::make_unique<TransformComponent>(glm::vec3(6.0f, -1.5f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.03f, 0.03f, 0.03f))); // Tiny scale to fit properly in room
-    dragon->addComponent(std::make_unique<MeshComponent>(dragonMesh.get(), glm::vec3(0.4f, 0.8f, 0.2f))); // Green dragon
-    dragon->addComponent(std::make_unique<RotationComponent>(20.0f, glm::vec3(0.0f, 1.0f, 0.0f))); // Rotate slowly around Y-axis at 20 degrees/second
-    entities.push_back(std::move(dragon));
-
-    // Emissive blue cube - glowing light source
-    auto emissiveCube = std::make_unique<Entity>();
-    emissiveCube->addComponent(std::make_unique<TransformComponent>(glm::vec3(-5.0f, 0.5f, 4.0f), glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f))); // Position and slight rotation
-    emissiveCube->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f))); // White base color (will be overridden by material)
-    auto emissiveMaterial = MaterialComponent::createEmissive(
-        glm::vec3(0.3f, 0.3f, 0.8f),   // Base color (darker blue, less overwhelming)
-        glm::vec3(1.5f, 4.0f, 10.0f),  // Emission (higher values for stronger GI, dimmer surface display)
-        0.1f,                          // Low roughness (slightly shiny)
-        0.0f                           // Non-metallic
-    );
-    emissiveCube->addComponent(std::move(emissiveMaterial));
-    entities.push_back(std::move(emissiveCube));
-
-    // Large bright white ceiling light bar for general illumination
-    auto ceilingLightBar = std::make_unique<Entity>();
-    ceilingLightBar->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, 4.0f, 0.0f),        // Ceiling position
-        glm::vec3(0.0f, 0.0f, 0.0f),        // No rotation
-        glm::vec3(6.0f, 0.15f, 1.5f)        // Long bar shape (6x0.15x1.5)
-    ));
-    ceilingLightBar->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f))); // White base color
-    auto ceilingLightMaterial = MaterialComponent::createEmissive(
-        glm::vec3(0.98f, 0.98f, 0.98f),     // Very bright white base color
-        glm::vec3(50.0f, 50.0f, 50.0f),     // Extremely strong white emission for long-range room lighting
-        0.0f,                               // Very rough (non-reflective surface)
-        0.0f                                // Non-metallic
-    );
-    ceilingLightBar->addComponent(std::move(ceilingLightMaterial));
-    entities.push_back(std::move(ceilingLightBar));
-
-    // Powerful overhead light source for large room
-    auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 2.2f, 0.0f))); // Higher position
-    light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 0.95f), 12.0f, 8.0f)); // Large radius for very soft light
-    lightMesh = Mesh::createSphere(0.15f, 20, 20);
-    light->addComponent(std::make_unique<MeshComponent>(lightMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f))); // Larger sphere
-    entities.push_back(std::move(light));
-
-    // Position camera for optimal viewing of larger lightbox with all objects
-    camera.position = glm::vec3(0.0f, 2.0f, 18.0f); // Much farther back and higher for larger room
-    camera.yaw = -90.0f;
-    camera.pitch = -5.0f; // Slight downward angle to see floor better
-    camera.updateCameraVectors();
-}
-
-void Scene::loadStoneFloorScene() {
-    entities.clear();
-
-    std::cout << "Loading stone floor scene with PBR materials..." << std::endl;
-
-    // Load the teapot mesh for test objects
-    teapotMesh = Mesh::loadFromOBJ("models/teapot.obj");
-    if (!teapotMesh) {
-        std::cerr << "Failed to load teapot model, using cube instead" << std::endl;
-        teapotMesh = Mesh::createCube();
-    }
-
-    // Create a large tiled stone floor using plane mesh
-    floorMesh = Mesh::createPlane(20.0f, 20.0f, 10, 10); // Large floor with many segments for tiling
-    
-    // Create the stone material with proper tiling (4x4 repeats) and enhanced height scale
-    auto stoneMaterial = MaterialComponent::createPBR("stone", glm::vec2(4.0f, 4.0f), 0.03f);
-    
-    // Create floor entity with stone material
-    auto floor = std::make_unique<Entity>();
-    floor->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -2.0f, 0.0f), glm::vec3(0.0f), glm::vec3(1.0f, 1.0f, 1.0f)));
-    floor->addComponent(std::make_unique<MeshComponent>(floorMesh.get(), glm::vec3(1.0f))); // White base color, will be overridden by material
-    floor->addComponent(std::move(stoneMaterial));
-    entities.push_back(std::move(floor));
-
-    // Add test objects on the floor
-    
-    // Central teapot
-    auto centerTeapot = std::make_unique<Entity>();
-    centerTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.5f, 1.5f, 1.5f)));
-    centerTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.8f, 0.2f, 0.2f))); // Red teapot
-    entities.push_back(std::move(centerTeapot));
-
-    // Left teapot (blue, metallic)
-    auto leftTeapot = std::make_unique<Entity>();
-    leftTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(-4.0f, -1.0f, -2.0f), glm::vec3(0.0f, 30.0f, 0.0f), glm::vec3(1.2f, 1.2f, 1.2f)));
-    leftTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.2f, 0.4f, 0.8f))); // Blue teapot
-    auto metallicMaterial = MaterialComponent::createSolid(glm::vec3(0.2f, 0.4f, 0.8f), 0.1f, 0.8f); // Low roughness, high metallic
-    leftTeapot->addComponent(std::move(metallicMaterial));
-    entities.push_back(std::move(leftTeapot));
-
-    // Right teapot (green, rough)
-    auto rightTeapot = std::make_unique<Entity>();
-    rightTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(4.0f, -1.0f, 2.0f), glm::vec3(0.0f, -45.0f, 0.0f), glm::vec3(1.2f, 1.2f, 1.2f)));
-    rightTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.2f, 0.8f, 0.3f))); // Green teapot
-    auto roughMaterial = MaterialComponent::createSolid(glm::vec3(0.2f, 0.8f, 0.3f), 0.9f, 0.0f); // High roughness, no metallic
-    rightTeapot->addComponent(std::move(roughMaterial));
-    entities.push_back(std::move(rightTeapot));
-
-    // Back teapot (gold, medium properties)
-    auto backTeapot = std::make_unique<Entity>();
-    backTeapot->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, -1.2f, -4.0f), glm::vec3(0.0f, 180.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f)));
-    backTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(1.0f, 0.8f, 0.2f))); // Gold teapot
-    auto goldMaterial = MaterialComponent::createSolid(glm::vec3(1.0f, 0.8f, 0.2f), 0.3f, 0.7f); // Medium roughness, high metallic
-    backTeapot->addComponent(std::move(goldMaterial));
-    entities.push_back(std::move(backTeapot));
-
-    // Add some cubes for variety
-    cubeMesh = Mesh::createCube();
-    
-    // Cube 1 - Rough plastic
-    auto cube1 = std::make_unique<Entity>();
-    cube1->addComponent(std::make_unique<TransformComponent>(glm::vec3(-2.0f, -1.5f, 3.0f), glm::vec3(0.0f, 25.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f)));
-    cube1->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.9f, 0.1f, 0.9f))); // Purple
-    auto plasticMaterial = MaterialComponent::createSolid(glm::vec3(0.9f, 0.1f, 0.9f), 0.8f, 0.0f);
-    cube1->addComponent(std::move(plasticMaterial));
-    entities.push_back(std::move(cube1));
-    
-    // Cube 2 - Smooth metal
-    auto cube2 = std::make_unique<Entity>();
-    cube2->addComponent(std::make_unique<TransformComponent>(glm::vec3(2.5f, -1.5f, -3.5f), glm::vec3(0.0f, -15.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f)));
-    cube2->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.7f, 0.7f, 0.8f))); // Silver
-    auto metalMaterial = MaterialComponent::createSolid(glm::vec3(0.7f, 0.7f, 0.8f), 0.05f, 0.95f);
-    cube2->addComponent(std::move(metalMaterial));
-    entities.push_back(std::move(cube2));
-
-    // Strong overhead light to show off the materials
-    auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 3.0f, 0.0f)));
-    light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 0.95f), 15.0f, 10.0f)); // Strong, slightly warm light
-    lightMesh = Mesh::createSphere(0.2f, 20, 20);
-    light->addComponent(std::make_unique<MeshComponent>(lightMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
-    entities.push_back(std::move(light));
-
-    // Position camera for good overview of the scene
-    camera.position = glm::vec3(0.0f, 2.0f, 8.0f);
-    camera.yaw = -90.0f;
-    camera.pitch = -15.0f; // Look down slightly
-    camera.updateCameraVectors();
-    
-    std::cout << "Stone floor scene loaded with " << entities.size() << " entities." << std::endl;
-}
-
-/**
- * Load Traditional Cornell Box Scene
- * 
- * Creates the classic Cornell box - a simple room used in computer graphics
- * to test rendering algorithms, especially global illumination. The traditional
- * Cornell box consists of:
- * - White floor, ceiling, and back wall
- * - Red left wall and green right wall  
- * - A bright light source on the ceiling
- * - Two boxes inside (one short, one tall)
- * - Camera positioned to look into the box
- * 
- * This scene is perfect for testing:
- * - Color bleeding from colored walls
- * - Shadow casting and soft shadows
- * - Global illumination algorithms
- * - Light transport and indirect lighting
- */
-void Scene::loadCornellBox() {
-    // Clear any existing entities
-    entities.clear();
-
-    std::cout << "Loading traditional Cornell box scene..." << std::endl;
-
-    // Load the teapot mesh for the spinning teapot
-    std::cout << "Attempting to load teapot model from: models/teapot.obj" << std::endl;
-    teapotMesh = Mesh::loadFromOBJ("models/teapot.obj");
-    if (!teapotMesh) {
-        std::cerr << "Failed to load teapot model, falling back to cube" << std::endl;
-        // Fallback to a simple cube if teapot loading fails
-        std::vector<Vertex> fallbackVertices = {
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-            {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-        };
-        teapotMesh = std::make_unique<Mesh>(fallbackVertices);
-    }
-
-    // Create cube geometry for all box elements
-    std::vector<Vertex> cubeVertices = {
-        // Back face (facing negative Z)
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f,  0.0f, -1.0f)},
-
-        // Front face (facing positive Z)
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f,  0.0f, 1.0f)},
-
-        // Left face (facing negative X)
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(-1.0f, 0.0f,  0.0f)},
-
-        // Right face (facing positive X)
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(1.0f,  0.0f,  0.0f)},
-
-        // Bottom face (facing negative Y)
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f, -0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(0.5f, -0.5f,  0.5f),   glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f,  0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-        {glm::vec3(-0.5f, -0.5f, -0.5f),  glm::vec3(0.0f, -1.0f,  0.0f)},
-
-        // Top face (facing positive Y)
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f, -0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(0.5f,  0.5f,  0.5f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f,  0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-        {glm::vec3(-0.5f,  0.5f, -0.5f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-    };
-    cubeMesh = std::make_unique<Mesh>(cubeVertices);
-
-    // Cornell Box Room Dimensions (classic proportions)
-    // The box is 5 units wide, 5 units tall, 5.5 units deep
-    const float roomWidth = 5.0f;
-    const float roomHeight = 5.0f;
-    const float roomDepth = 5.5f;
-    const float wallThickness = 0.1f;
-
-    // Silver mirror floor. The forward glass pass samples its reflected image.
-    auto floor = std::make_unique<Entity>();
-    floor->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, -roomHeight/2.0f, 0.0f),
-        glm::vec3(0.0f),
-        glm::vec3(roomWidth, wallThickness, roomDepth)
-    ));
-    floor->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    floor->addComponent(MaterialComponent::createSolid(glm::vec3(0.94f, 0.96f, 0.98f), 0.035f, 1.0f));
-    entities.push_back(std::move(floor));
-
-    // CEILING WITH SQUARE SKYLIGHT - Four separate panels leaving a square hole in the center
-    const float holeSize = 1.5f; // Size of the square skylight opening
-    const float panelWidth = (roomWidth - holeSize) / 2.0f; // Width of each side panel
-    const float panelDepth = (roomDepth - holeSize) / 2.0f; // Depth of each front/back panel
-    
-    // Front ceiling panel
-    auto ceilingFront = std::make_unique<Entity>();
-    ceilingFront->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, roomHeight/2.0f, holeSize/2.0f + panelDepth/2.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(roomWidth, wallThickness, panelDepth)
-    ));
-    ceilingFront->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    entities.push_back(std::move(ceilingFront));
-    
-    // Back ceiling panel
-    auto ceilingBack = std::make_unique<Entity>();
-    ceilingBack->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, roomHeight/2.0f, -holeSize/2.0f - panelDepth/2.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(roomWidth, wallThickness, panelDepth)
-    ));
-    ceilingBack->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    entities.push_back(std::move(ceilingBack));
-    
-    // Left ceiling panel  
-    auto ceilingLeft = std::make_unique<Entity>();
-    ceilingLeft->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(-holeSize/2.0f - panelWidth/2.0f, roomHeight/2.0f, 0.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(panelWidth, wallThickness, holeSize)
-    ));
-    ceilingLeft->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    entities.push_back(std::move(ceilingLeft));
-    
-    // Right ceiling panel
-    auto ceilingRight = std::make_unique<Entity>();
-    ceilingRight->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(holeSize/2.0f + panelWidth/2.0f, roomHeight/2.0f, 0.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(panelWidth, wallThickness, holeSize)
-    ));
-    ceilingRight->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    entities.push_back(std::move(ceilingRight));
-
-    // BACK WALL - White, diffuse surface
-    auto backWall = std::make_unique<Entity>();
-    backWall->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, 0.0f, -roomDepth/2.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(roomWidth, roomHeight, wallThickness)
-    ));
-    backWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    entities.push_back(std::move(backWall));
-
-    // LEFT WALL - Red, diffuse surface (Cornell box red)
-    auto leftWall = std::make_unique<Entity>();
-    leftWall->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(-roomWidth/2.0f, 0.0f, 0.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(wallThickness, roomHeight, roomDepth)
-    ));
-    leftWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.65f, 0.05f, 0.05f))); // Cornell box red
-    entities.push_back(std::move(leftWall));
-
-    // RIGHT WALL - Green, diffuse surface (Cornell box green)
-    auto rightWall = std::make_unique<Entity>();
-    rightWall->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(roomWidth/2.0f, 0.0f, 0.0f), 
-        glm::vec3(0.0f), 
-        glm::vec3(wallThickness, roomHeight, roomDepth)
-    ));
-    rightWall->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.12f, 0.45f, 0.15f))); // Cornell box green
-    entities.push_back(std::move(rightWall));
-
-    // TALL BOX - Traditional Cornell box placement and proportions
-    // Positioned in the back-left area, rotated 18 degrees counterclockwise
-    auto tallBox = std::make_unique<Entity>();
-    tallBox->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(-1.0f, -0.75f, -1.0f),  // Position: back-left area 
-        glm::vec3(0.0f, 18.0f, 0.0f),     // Rotation: 18 degrees around Y axis
-        glm::vec3(1.5f, 3.3f, 1.5f)       // Scale: tall rectangular box
-    ));
-    tallBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // White like walls
-    entities.push_back(std::move(tallBox));
-
-    // SHORT BOX - Traditional Cornell box placement and proportions  
-    // Positioned in the front-right area, rotated -18 degrees clockwise
-    // EMISSIVE - This box acts as a warm light source
-    auto shortBox = std::make_unique<Entity>();
-    shortBox->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(1.0f, -1.67f, 0.5f),    // Position: front-right area
-        glm::vec3(0.0f, -18.0f, 0.0f),    // Rotation: -18 degrees around Y axis  
-        glm::vec3(1.5f, 1.65f, 1.5f)      // Scale: short rectangular box
-    ));
-    shortBox->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f))); // White base color (will be overridden by material)
-    auto emissiveMaterial = MaterialComponent::createEmissive(
-        glm::vec3(0.9f, 0.7f, 0.4f),      // Base color: warm orange-white
-        glm::vec3(5.0f, 3.5f, 1.5f),      // Emission: much brighter warm light (orange-white, high intensity)
-        0.2f,                             // Low roughness (slightly smooth for nice reflections)
-        0.0f                              // Non-metallic
-    );
-    shortBox->addComponent(std::move(emissiveMaterial));
-    entities.push_back(std::move(shortBox));
-
-    // AREA LIGHT SOURCE - Positioned above the skylight opening
-    auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.32f, roomHeight/2.0f + 0.8f, 0.35f)  // Slightly off-axis through the skylight
-    ));
-    light->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(1.0f, 1.0f, 0.95f),  // Slightly warm white light
-        18.0f,                          // Strong intensity to shine down through skylight
-        8.0f                            // Large radius for soft area lighting effect
-    ));
-    entities.push_back(std::move(light));
-
-    // SPINNING TEAPOT - Small teapot in front of the scene
-    auto spinningTeapot = std::make_unique<Entity>();
-    spinningTeapot->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(-0.5f, -1.8f, 2.0f),    // Position: front-left of the scene
-        glm::vec3(0.0f, 0.0f, 0.0f),      // Initial rotation
-        glm::vec3(0.4f, 0.4f, 0.4f)       // Small scale - 40% of normal size
-    ));
-    spinningTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.7f, 0.7f, 0.9f))); // Light blue teapot
-    spinningTeapot->addComponent(std::make_unique<RotationComponent>(45.0f, glm::vec3(0.0f, 1.0f, 0.0f))); // Rotate around Y-axis at 45 degrees/second
-    auto glass = MaterialComponent::createSolid(glm::vec3(0.68f, 0.94f, 1.0f), 0.035f, 0.0f);
-    glass->material->transmission = 1.0f;
-    spinningTeapot->addComponent(std::move(glass));
-    entities.push_back(std::move(spinningTeapot));
-
-    camera.position = glm::vec3(0.0f, 0.65f, 9.2f);
-    camera.yaw = -90.0f;
-    camera.pitch = -4.0f;
-    camera.updateCameraVectors();
-
-    std::cout << "Cornell box scene loaded with " << entities.size() << " entities." << std::endl;
-    std::cout << "Enhanced Cornell box configuration:" << std::endl;
-    std::cout << "  - Mirror floor, four-panel ceiling with square skylight, and back wall" << std::endl;
-    std::cout << "  - Red left wall, green right wall" << std::endl;
-    std::cout << "  - Two boxes: tall white box and emissive short box" << std::endl;
-    std::cout << "  - Area light source above skylight shining down through opening" << std::endl;
-    std::cout << "  - Spinning glass teapot in front of scene" << std::endl;
-}
-
-/**
- * Scene Selection System Implementation
- */
-
-void Scene::loadScene(SceneType sceneType) {
-    currentScene = sceneType;
-    
-    switch (sceneType) {
-        case CORNELL_BOX:
-            loadCornellBox();
-            break;
-        case TEAPOT_LIGHTBOX:
-            loadTeapotLightbox();
-            break;
-        case STONE_FLOOR:
-            loadStoneFloorScene();
-            break;
-        case SHADOW_TEST:
-            loadShadowTestScene();
-            break;
-        case DEFAULT_LIGHTBOX:
-            loadDefaultLightbox();
-            break;
-        case SPONZA_OVERHEAD:
-            loadSponzaScene();
-            break;
-        case GLTF_SPONZA:
-            loadGLTFScene("models/Sponza/Sponza.gltf");
-            break;
-        case ABEAUTIFULGAME:
-            loadGLTFScene("models/ABeautifulGame/ABeautifulGame.gltf");
-            break;
-    }
-}
-
-std::string Scene::getSceneName(SceneType sceneType) const {
-    switch (sceneType) {
-        case CORNELL_BOX: return "Cornell Box";
-        case TEAPOT_LIGHTBOX: return "Teapot Lightbox";
-        case STONE_FLOOR: return "Stone Floor PBR";
-        case SHADOW_TEST: return "Shadow Test";
-        case DEFAULT_LIGHTBOX: return "Default Lightbox";
-        case SPONZA_OVERHEAD: return "Sponza Overhead";
-        case GLTF_SPONZA: return "Sponza (glTF PBR)";
-        case ABEAUTIFULGAME: return "A Beautiful Game (glTF)";
-        default: return "Unknown Scene";
-    }
-}
-
-// Untextured OBJ reference for comparison with the glTF atrium.
-void Scene::loadSponzaScene() {
-    // Clear any existing entities
-    entities.clear();
-
-    std::cout << "Loading Sponza scene with overhead lighting..." << std::endl;
-
-    // Load the Sponza architectural model
-    std::cout << "Attempting to load Sponza model from: models/sponza.obj" << std::endl;
-    sponzaMesh = Mesh::loadFromOBJ("models/sponza.obj");
-    if (!sponzaMesh) {
-        std::cerr << "Failed to load Sponza model, falling back to cube" << std::endl;
-        // Fallback to a simple cube if Sponza loading fails
-        std::vector<Vertex> fallbackVertices = {
-            {glm::vec3(-5.0f, -1.0f, -5.0f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(5.0f, -1.0f, -5.0f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(5.0f, -1.0f,  5.0f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(5.0f, -1.0f,  5.0f),   glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-5.0f, -1.0f,  5.0f),  glm::vec3(0.0f,  1.0f,  0.0f)},
-            {glm::vec3(-5.0f, -1.0f, -5.0f),  glm::vec3(0.0f,  1.0f,  0.0f)}
-        };
-        sponzaMesh = std::make_unique<Mesh>(fallbackVertices);
-        std::cout << "Using fallback cube geometry for Sponza scene" << std::endl;
+    currentScene = type;
+    if (type == GLTF_SPONZA) {
+        loadGLTFScene("models/Sponza/Sponza.gltf");
+    } else if (type == FIREPLACE_ROOM) {
+        loadGLTFScene("models/FireplaceRoom/room.gltf");
+    } else if (type == BISTRO) {
+        loadGLTFScene("models/Bistro/scene.gltf");
     } else {
-        std::cout << "Successfully loaded Sponza model" << std::endl;
+        gltfModel = {};
+        loadCornell();
     }
+}
 
-    // The OBJ already spans about 35 world units. Keep the atrium, light,
-    // shadow projection and world-space probe spacing on the same scale.
-    auto building = std::make_unique<Entity>();
-    building->addComponent(std::make_unique<TransformComponent>());
-    building->addComponent(std::make_unique<MeshComponent>(sponzaMesh.get(), glm::vec3(0.9f, 0.85f, 0.8f)));
-    entities.push_back(std::move(building));
-
-    auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(glm::vec3(4, 15, 0)));
-    light->addComponent(std::make_unique<LightComponent>(glm::vec3(1, 0.95f, 0.85f), 70.0f, 24.0f));
-    entities.push_back(std::move(light));
-
-    camera.position = glm::vec3(10, 2, 0);
-    camera.yaw = -180.0f;
-    camera.pitch = 7.0f;
+void Scene::loadCornell() {
+    // All rooms have the same four-unit interior and camera for direct comparisons.
+    camera.position = {0, 0, 7.05};
+    camera.yaw = -90;
+    camera.pitch = 0;
     camera.updateCameraVectors();
-} 
-/**
- * Load a glTF scene (e.g. glTF Sponza) via the GLTFLoader.
- * One entity per primitive (identity transform - node transforms are baked into the
- * vertices at load), each with its imported PBR material, plus an overhead light scaled
- * to the model bounds. The Scene owns gltfModel, which keeps the meshes/textures alive.
- */
-void Scene::loadGLTFScene(const std::string& path) {
+    if (!cubeMesh)
+        cubeMesh = Mesh::createCube();
+    auto place = [&](Mesh *mesh, vec3 p, vec3 size, Finish f, vec3 angles) {
+        auto e = std::make_unique<Entity>();
+        e->addComponent(std::make_unique<TransformComponent>(p, angles, size));
+        e->addComponent(std::make_unique<MeshComponent>(mesh, f.color));
+        auto m = std::make_unique<Material>(f.color, f.roughness, f.metal, f.glow);
+        m->transmission = f.transmission;
+        e->addComponent(std::make_unique<MaterialComponent>(std::move(m)));
+        entities.push_back(std::move(e));
+    };
+    auto box = [&](vec3 p, vec3 size, Finish f, float yaw = 0) {
+        place(cubeMesh.get(), p, size, f, {0, yaw, 0});
+    };
+    auto ball = [&](vec3 p, float radius, Finish f) {
+        if (!sphereMesh)
+            sphereMesh = Mesh::createSphere(1, 72, 48);
+        place(sphereMesh.get(), p, vec3(radius), f, vec3(0));
+    };
+    auto ring = [&](vec3 p, float radius, Finish f, vec3 angles = vec3(0)) {
+        if (!ringMesh)
+            ringMesh = makeRing();
+        place(ringMesh.get(), p, vec3(radius), f, angles);
+    };
+    Finish left{plaster}, right{plaster}, floor{plaster}, back{plaster}, ceiling{plaster};
+    vec3 key(0, 1.78, .2), tint(1, .96, .89);
+    float power = 13;
+    switch (currentScene) {
+    case CORNELL_BOX:
+        left = {{.74, .035, .025}};
+        right = {{.035, .53, .095}};
+        box({0, 1.97, .2}, {1.25, .06, 1.05}, luminous({6, 5.7, 5.3}));
+        box({-.76, -.81, -.58}, {1.16, 2.38, 1.16}, {plaster}, -17);
+        box({.74, -1.41, .68}, {1.18, 1.18, 1.18}, {plaster}, 19);
+        break;
+    case GLASS:
+        floor = {vec3(.86), .045f, 1};
+        left = {{.04, .23, .35}};
+        right = {{.66, .21, .08}};
+        back = {graphite};
+        for (int i = -3; i <= 3; i++)
+            box({i * .5f, 0, -1.93}, {.09, 3.66, .12}, luminous(i < 0 ? vec3(1, 6, 9) : vec3(10, 4, 1)));
+        box({-.78, -1.53, -.48}, {1.18, .94, 1.18}, {plaster}, -12);
+        ball({-.78, -.27, -.48}, .79, {brass, .19f, .88f});
+        ball({.65, -1.05, .66}, .95, {{.8, .96, 1}, .04f, 0, {}, .97f});
+        break;
+    case TERRACES:
+        left = back = {{.69, .18, .085}};
+        right = {{.035, .38, .37}};
+        key = {0, 1.76, .38};
+        for (int i = 0; i < 6; i++) {
+            float h = .38f * (i + 1);
+            box({-1.65f + i * .66f, -2 + h / 2, -.85}, {.66, h, 2.3}, {plaster});
+        }
+        ball({.99, .46, -.68}, .56, {{.018, .16, .19}, .28f});
+        ball({-.81, -1.5, 1.06}, .5, {plaster});
+        ball({-1.08, 1.05, -1.7}, .57, luminous({11, 4, 1}));
+        break;
+    case SPLIT_LIGHT:
+        // No direct light or sky. The two panels illuminate the room entirely through GI.
+        power = 0;
+        box({-1.94, 0, 0}, {.12, 3.4, 2.8}, luminous({10, .13, 1.65}));
+        box({1.94, 0, 0}, {.12, 3.4, 2.8}, luminous({.05, 5, 10}));
+        box({0, -1.6, 0}, {1.55, .8, 1.55}, {plaster}, 26);
+        ball({0, -.25, 0}, .95, {plaster});
+        break;
+    case LOUVERS:
+        key = {-1.83, .47, 0};
+        tint = {1, .73, .42};
+        power = 22;
+        right = {{.43, .55, .68}};
+        box({-1.97, .48, 0}, {.06, 2.72, 3.25}, luminous({7, 4, 1}));
+        for (int i = 0; i < 7; i++)
+            box({-1.16, .52, -1.65f + .55f * i}, {.36, 2.96, .16}, {graphite}, -18);
+        box({.45, -1.54, -.62}, {1.13, .92, 1.13}, {plaster}, -22);
+        ball({.45, -.49, -.62}, .59, {plaster});
+        ball({-.38, -1.55, 1.03}, .45, {{.19, .26, .34}, .23f});
+        break;
+    case PORTAL:
+        left = right = ceiling = back = {graphite};
+        floor = {{.24, .27, .32}};
+        power = 3;
+        for (int i = 0; i < 4; ++i)
+            ring({0, .12, -1.81f + i * .81f}, .58f + i * .34f, luminous({12, 1.4f + i * 1.3f, .29}));
+        for (int i = 0; i < 5; ++i)
+            box({0, -1.9f + i * .17f, 1.56f - i * .65f}, {1.35, .2f + i * .34f, .65}, {plaster});
+        break;
+    case ORRERY:
+        left = right = back = ceiling = {{.038, .067, .14}};
+        floor = {graphite, .21f, .58f};
+        key = {0, 1.73, .27};
+        ball({0, 0, 0}, .62, luminous({14, 6, 1.4}));
+        ring({0, 0, 0}, 1.17, {brass, .22f, .72f}, {61, 0, -18});
+        ring({0, 0, 0}, 1.64, {brass, .22f, .72f}, {-44, 28, 0});
+        ball({-1.113, .17, .32}, .28, {{.06, .48, .66}, .26f});
+        ball({1.45, -.535, -.555}, .36, {plaster});
+        ball({0, .57, 1.02}, .18, {brass, .2f, .7f});
+        break;
+    default:
+        break;
+    }
+    box({-2.06, 0, 0}, {.12, 4, 4}, left);
+    box({2.06, 0, 0}, {.12, 4, 4}, right);
+    box({0, -2.06, 0}, {4.24, .12, 4}, floor);
+    box({0, 2.06, 0}, {4.24, .12, 4}, ceiling);
+    box({0, 0, -2.06}, {4.24, 4.24, .12}, back);
+    auto lamp = std::make_unique<Entity>();
+    lamp->addComponent(std::make_unique<TransformComponent>(key));
+    lamp->addComponent(std::make_unique<LightComponent>(tint, power, 5));
+    entities.push_back(std::move(lamp));
+}
+
+void Scene::loadGLTFScene(const std::string &path) {
     entities.clear();
 
     gltfModel = loadGLTF(path);
     if (!gltfModel.loaded) {
         std::cerr << "glTF scene not loaded: " << path
-                  << "\n  -> Asset missing? Fetch it with: ./scripts/fetch_sponza.sh" << std::endl;
+                  << (currentScene == FIREPLACE_ROOM ? "\nReimport with scripts/import_fireplace.py"
+                                                     : "\nFetch with ./scripts/fetch_sponza.sh")
+                  << std::endl;
+        return;
     }
 
     // Build a renderable entity for every primitive.
-    for (auto& inst : gltfModel.instances) {
+    for (auto &inst : gltfModel.instances) {
         auto e = std::make_unique<Entity>();
         e->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f))); // baked transform
         e->addComponent(std::make_unique<MeshComponent>(inst.mesh, glm::vec3(1.0f)));
         // Copy the (non-owning) template material so each entity owns its MaterialComponent
         // while still sharing the GLTFModel-owned textures.
-        e->addComponent(std::make_unique<MaterialComponent>(std::make_unique<Material>(*inst.material)));
+        auto material = std::make_unique<Material>(*inst.material);
+        // Only the two exterior window backdrops emit in this asset.
+        if (hasSun() && glm::length(material->emission) > 0.f)
+            material->castsShadow = false;
+        e->addComponent(std::make_unique<MaterialComponent>(std::move(material)));
         entities.push_back(std::move(e));
     }
 
-    // Overhead light scaled to the scene extent.
     glm::vec3 center = (gltfModel.boundsMin + gltfModel.boundsMax) * 0.5f;
     glm::vec3 size = gltfModel.boundsMax - gltfModel.boundsMin;
     float extent = std::max(0.001f, glm::length(size));
-
-    glm::vec3 keyPosition(center.x + size.x * 0.12f, gltfModel.boundsMax.y * 0.95f, center.z);
-    float intensity = extent * 3.0f;
-    if (currentScene == ABEAUTIFULGAME) {
-        // Keep the tabletop beyond the shadow camera's near plane.
-        keyPosition = center + extent * glm::vec3(-0.38f, 0.78f, 0.22f);
-        intensity = 12.0f;
-    }
     auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(keyPosition));
-    light->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(1.0f, 0.96f, 0.9f), intensity, extent * 0.6f));
-    entities.push_back(std::move(light));
-
-    // Look along the atrium and frame the tabletop from above.
-    if (currentScene == ABEAUTIFULGAME) {
-        camera.position = center + glm::vec3(0.0f, extent * 0.48f, extent * 0.73f);
-        camera.yaw = -90.0f;
-        camera.pitch = -33.0f;
+    if (currentScene == BISTRO) {
+        light->addComponent(std::make_unique<TransformComponent>(vec3(8, 8, -3)));
+        light->addComponent(std::make_unique<LightComponent>(vec3(1, .78, .57), 160.f, 16.f));
+        camera.position = {9, 2.0, -15.0};
+        camera.yaw = 90;
+        camera.pitch = -5;
+    } else if (currentScene == FIREPLACE_ROOM) {
+        // Vector from the room toward the sun, above the arched windows.
+        light->addComponent(std::make_unique<TransformComponent>(vec3(-7, 3.6, 2.4)));
+        light->addComponent(std::make_unique<LightComponent>(vec3(1, .78, .51), 22.f, 3.f));
+        camera.position = {3.08, .13, -.52};
+        camera.yaw = 164;
+        camera.pitch = -7;
     } else {
-        camera.position = center + glm::vec3(size.x * 0.30f, -size.y * 0.30f, 0.0f);
-        camera.yaw = -180.0f;
-        camera.pitch = 7.0f;
+        vec3 keyPosition(center.x + size.x * .12f, gltfModel.boundsMax.y * .95f, center.z);
+        light->addComponent(std::make_unique<TransformComponent>(keyPosition));
+        light->addComponent(std::make_unique<LightComponent>(vec3(1, .96, .9), extent * 3.f, extent * .6f));
+        camera.position = center + vec3(size.x * .30f, -size.y * .30f, 0);
+        camera.yaw = -180;
+        camera.pitch = 7;
     }
+    entities.push_back(std::move(light));
     camera.updateCameraVectors();
 
-    std::cout << "glTF scene ready: " << entities.size() << " entities, bounds extent "
-              << extent << std::endl;
+    std::cout << "glTF scene ready: " << entities.size() << " entities, bounds extent " << extent
+              << std::endl;
 }

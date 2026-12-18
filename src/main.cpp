@@ -22,7 +22,7 @@
  * Controls:
  * - WASD: Camera movement
  * - Mouse: Look around
- * - 1-8: Scene selection (Cornell Box, Teapot, Stone Floor, Shadow Test, Default, Sponza, glTF Sponza, Chess)
+ * - 1-0: Scene selection (Cornell studies, Sponza, Fireplace Room and Bistro)
  * - Arrow Keys: Move light
  * - K/L: Light height
  * - O/P: Light intensity
@@ -204,8 +204,8 @@ struct InputData {
     std::atomic<bool> hudToggle{false};
     std::atomic<bool> indirectToggle{false};   // / key - inspect indirect lighting
     
-    // Scene selection (1-8 keys)
-    std::atomic<int> sceneSelection{-1};       // -1 = no selection, 0-7 = scene index
+    // Scene selection (1-9 and 0 keys)
+    std::atomic<int> sceneSelection{-1};       // -1 = no selection, 0-9 = scene index
     
     // Light controls
     std::atomic<float> lightMoveX{0.0f};
@@ -270,7 +270,7 @@ void inputProcessingThread(GLFWwindow* window, InputData& inputData, std::atomic
         
         // Toggle states (handled with static debouncing)
         static bool lastM = false, lastG = false, lastT = false, lastV = false, lastZ = false, lastR = false, lastSpace = false, lastF = false, lastC = false, lastX = false, lastJ = false;
-        static bool sceneHeld[8] = {};
+        static bool sceneHeld[Scene::COUNT] = {};
         
         bool currentM = glfwGetKey(window, GLFW_KEY_M) == GLFW_PRESS;
         if (!lastM && currentM) inputData.ambientToggle = true;
@@ -324,8 +324,8 @@ void inputProcessingThread(GLFWwindow* window, InputData& inputData, std::atomic
         if (!lastJ && currentJ) inputData.cullingToggle = true;
         lastJ = currentJ;
         
-        for (int i = 0; i < 8; ++i) {
-            bool down = glfwGetKey(window, GLFW_KEY_1 + i) == GLFW_PRESS;
+        for (int i = 0; i < Scene::COUNT; ++i) {
+            bool down = glfwGetKey(window, (i == Scene::BISTRO ? GLFW_KEY_0 : GLFW_KEY_1 + i)) == GLFW_PRESS;
             if (down && !sceneHeld[i]) inputData.sceneSelection = i;
             sceneHeld[i] = down;
         }
@@ -608,7 +608,7 @@ int main() {
                                 light->intensity = std::max(0.0f, light->intensity);
                             }
 
-                            if (inputData.lightRadiusDelta != 0.0f) {
+                            if (!scene.hasSun() && inputData.lightRadiusDelta != 0.0f) {
                                 light->radius += inputData.lightRadiusDelta * deltaTime * 60.0f;
                                 light->radius = std::max(0.5f, light->radius);
                             }
@@ -642,7 +642,7 @@ int main() {
             for (const auto& entity : scene.entities) {
                 if (auto light = entity->getComponent<LightComponent>()) {
                     if (auto transform = entity->getComponent<TransformComponent>()) {
-                        lightPos = transform->position;
+                        lightPos = scene.lightPosition(transform->position);
                         // Apply light toggle - when disabled, lightColor becomes (0,0,0)
                         if (lightEnabled) {
                             lightColor = light->color * light->intensity;
@@ -870,6 +870,10 @@ int main() {
             compositeShader.setMat4("invView", glm::inverse(view));
             compositeShader.setMat4("invProjection", glm::inverse(projection));
             compositeShader.setBool("enableSkybox", skyboxEnabled);
+            compositeShader.setBool("directionalSun", scene.hasSun());
+            compositeShader.setFloat("haze", scene.haze);
+            static unsigned hazeFrame = 0;
+            compositeShader.setFloat("hazePhase", antiAliasingMode == 2 ? float(hazeFrame++ % 8) : 0.f);
             compositeShader.setVec3("lightPos", lightPos);
             compositeShader.setVec3("lightColor", lightColor);
             compositeShader.setVec3("viewPos", scene.camera.position);
@@ -977,6 +981,7 @@ int main() {
                 transparentShader.use();
                 transparentShader.setMat4("view", view);
                 transparentShader.setMat4("projection", projection);
+                transparentShader.setBool("directionalSun", scene.hasSun());
                 transparentShader.setVec3("lightPos", lightPos);
                 transparentShader.setVec3("lightColor", lightColor);
                 transparentShader.setVec2("invResolution", glm::vec2(1.0f / width, 1.0f / height));
@@ -1088,7 +1093,8 @@ int main() {
                     if (primaryLight) {
                         ImGui::ColorEdit3("Color", &primaryLight->color[0], ImGuiColorEditFlags_NoInputs);
                         ImGui::SliderFloat("Intensity", &primaryLight->intensity, 0.0f, 300.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
-                        ImGui::SliderFloat("Radius", &primaryLight->radius, 0.5f, 120.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
+                        if (scene.hasSun()) ImGui::SliderFloat("Haze", &scene.haze, 0, .06f, "%.3f");
+                        else ImGui::SliderFloat("Radius", &primaryLight->radius, 0.5f, 120.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
                         ImGui::TextColored(COL_MUTED, "Presets:"); ImGui::SameLine();
                         if (ImGui::SmallButton("White"))   primaryLight->color = glm::vec3(1.0f, 1.0f, 1.0f);
                         ImGui::SameLine();
@@ -1138,18 +1144,15 @@ int main() {
 
                 // --- Scene selector (reuses the existing async load path) ---
                 ImGui::SeparatorText("Scene");
-                const char* sceneNames[] = { "Cornell Box", "Teapot Lightbox", "Stone Floor",
-                                             "Shadow Test", "Default Lightbox", "Sponza Overhead",
-                                             "Sponza (glTF PBR)", "A Beautiful Game (glTF)" };
                 int sceneIdx = static_cast<int>(scene.currentScene);
-                if (ImGui::Combo("Scene", &sceneIdx, sceneNames, IM_ARRAYSIZE(sceneNames)))
+                if (ImGui::Combo("Scene", &sceneIdx, Scene::names, Scene::COUNT))
                     inputData.sceneSelection = sceneIdx; // handled at end of loop (loads + resets temporal)
 
                 // --- Keyboard reference (collapsed by default) ---
                 if (ImGui::CollapsingHeader("Keyboard Shortcuts")) {
                     ImGui::TextColored(COL_MUTED,
                         "WASD: move   Mouse: look   Space: pause/cursor\n"
-                        "1-8: scene   G/T/F: GI/SSAO/SSR   M: ambient\n"
+                        "1-0: scene   G/T/F: GI/SSAO/SSR   M: ambient\n"
                         "Z: quality   C: AA   J: culling   /: indirect only\n"
                         "Arrows: move light   K/L: height   O/P: intensity   I/U: radius\n"
                         "H: hide panel   X: metrics   R: reset accumulation");
@@ -1189,16 +1192,13 @@ int main() {
             
             // Handle scene selection
             int selectedScene = inputData.sceneSelection.exchange(-1);
-            if (selectedScene >= 0 && selectedScene <= 7) {
+            if (selectedScene >= 0 && selectedScene < Scene::COUNT) {
                 scene.loadScene(static_cast<Scene::SceneType>(selectedScene));
-                if (selectedScene == Scene::CORNELL_BOX) ssrEnabled = true;
+                ssrEnabled = scene.reflections();
+                skyboxEnabled = skyGiEnabled = scene.hasSky();
                 gi.invalidate();
                 shadowMap.invalidate();
-                // Size the shadow frustum to the scene so the map isn't wasted on empty
-                // space (crisp shadows). Big architectural scene vs. tabletop vs. boxes.
-                shadowCoverage = (selectedScene == Scene::GLTF_SPONZA || selectedScene == Scene::SPONZA_OVERHEAD) ? 18.0f
-                               : (selectedScene == Scene::ABEAUTIFULGAME) ? 2.5f
-                               : 6.0f;
+                shadowCoverage = scene.shadowWidth();
                 // Reset temporal accumulation when scene changes
                 screen.resetTemporalAccumulation();
             }
