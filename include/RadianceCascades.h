@@ -517,6 +517,7 @@ private:
     unsigned int ssrTexture;                  ///< SSR reflection texture (RGB: reflection, A: strength)
     
     // TAA Resources
+    int taaFrames = 0; ///< Independent of whether GI is enabled
     unsigned int taaFBO;                      ///< TAA framebuffer for temporal accumulation
     unsigned int taaTexture;                  ///< TAA output texture
     

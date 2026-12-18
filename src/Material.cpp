@@ -99,16 +99,15 @@ Material::Material() {
     initializeDefaults();
 }
 
-Material::Material(const glm::vec3& color, float roughness, float metallic) 
-    : baseColor(color), roughness(roughness), metallic(metallic) {
-    initializeDefaults();
+Material::Material(const glm::vec3& color, float roughness, float metallic)
+    : Material() {
+    baseColor = color;
+    this->roughness = roughness;
+    this->metallic = metallic;
 }
 
 Material::Material(const glm::vec3& color, float roughness, float metallic, const glm::vec3& emission)
-    : baseColor(color), roughness(roughness), metallic(metallic) {
-    initializeDefaults();
-    
-    // Set emission AFTER initializeDefaults to prevent it from being overwritten
+    : Material(color, roughness, metallic) {
     this->emission = emission;
 }
 

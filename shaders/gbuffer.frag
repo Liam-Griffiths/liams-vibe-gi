@@ -14,7 +14,8 @@ in vec3 ViewNormal;
 in vec2 TexCoords;
 in vec3 ViewTangent;
 in vec3 ViewBitangent;
-in vec2 Velocity; // From vertex shader
+in vec4 PreviousClip;
+in vec4 CurrentClip;
 
 // Material uniforms
 uniform vec3 objectColor;
@@ -107,7 +108,7 @@ vec2 octEncode(vec3 n) {
     n /= (abs(n.x) + abs(n.y) + abs(n.z));
     vec2 enc = n.xy;
     if (n.z < 0.0) {
-        enc = (1.0 - abs(enc.yx)) * sign(enc.xy);
+        enc = (1.0 - abs(enc.yx)) * mix(vec2(-1.0), vec2(1.0), greaterThanEqual(enc, vec2(0.0)));
     }
     // Map from [-1,1] to [0,1]
     return enc * 0.5 + 0.5;
@@ -176,7 +177,9 @@ void main()
     gLinearDepth = -ViewPos.z;
     
     // Store velocity for TAA
-    gVelocity = Velocity;
+    gVelocity = PreviousClip.w > 0.0
+        ? 0.5 * (CurrentClip.xy / CurrentClip.w - PreviousClip.xy / PreviousClip.w)
+        : vec2(2.0);
     
     // Calculate emission (either from texture or material emission)
     vec3 emission = vec3(0.0);

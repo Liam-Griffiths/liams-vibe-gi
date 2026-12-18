@@ -1,7 +1,6 @@
 #include "../include/RadianceCascades.h"
 #include "../include/GLHeaders.h"
 #include <iostream>
-#include <GLFW/glfw3.h>
 #include <random>
 #include <cstdlib>
 #include "../include/FullscreenQuad.h"
@@ -385,6 +384,7 @@ void RadianceCascades::cleanup() {
 void RadianceCascades::resize(int width, int height) {
     screenWidth = width;
     screenHeight = height;
+    taaFrames = 0;
     frameCounter = 0; // Reset temporal accumulation on resize
     cleanup();
     setupGBuffer();
@@ -401,12 +401,7 @@ void RadianceCascades::compute(Shader& shader, Shader& resolveShader, const glm:
     shader.use();
     shader.setMat4("view", view);
     shader.setMat4("projection", projection);
-    shader.setMat4("invView", glm::inverse(view)); // Add inverse view for world space calculations
-    shader.setFloat("time", glfwGetTime());
     shader.setInt("frameCounter", frameCounter);
-    // Temporal accumulation is handled by the separate resolve pass below, so the trace
-    // pass always renders a raw (non-temporal) estimate.
-    shader.setBool("useTemporalAccumulation", false);
     shader.setInt("gPosition", 0);
     shader.setInt("gNormal", 1);
     shader.setInt("gAlbedo", 2);
@@ -439,16 +434,9 @@ void RadianceCascades::compute(Shader& shader, Shader& resolveShader, const glm:
         // Angular samples from precomputed cascade settings
         shader.setInt("angularSamples", cascadeAngularSamples[i]);
 
-        // Controlled overlap window (~15%) for smooth inter-cascade blending
-        float overlapStart = glm::mix(minDistance, maxDistance, 0.85f);
-        float overlapEnd   = glm::mix(minDistance, maxDistance, 1.00f);
-        shader.setFloat("cascadeOverlapStart", overlapStart);
-        shader.setFloat("cascadeOverlapEnd", overlapEnd);
-        shader.setBool("enableCascadeBlending", i > 0);
-
         // Bind previous (coarser) cascade for the spatial hierarchy. cascadeTextures[i+1]
         // already holds the temporally-resolved result from the previous loop iteration.
-        if (i < numCascades - 1) {
+        if (i < activeCascades - 1) {
             shader.setInt("previousCascade", 4);
             glActiveTexture(GL_TEXTURE4);
             glBindTexture(GL_TEXTURE_2D, cascadeTextures[i+1]);
@@ -670,14 +658,8 @@ void RadianceCascades::resetTemporalAccumulation() {
     frameCounter = 0;
     dirFrameCounter = 0; // also restart directional-path accumulation
 
-    // Clear all temporal buffers
-    for (int i = 0; i < numCascades; ++i) {
-        glBindFramebuffer(GL_FRAMEBUFFER, temporalFBOs[i]);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-    }
-    
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    // Both resolve passes ignore history on their first frame and overwrite it.
+    taaFrames = 0;
 }
 
 void RadianceCascades::setTemporalAccumulation(bool enabled) {
@@ -936,6 +918,9 @@ void RadianceCascades::computeSSR(Shader& ssrShader, unsigned int colorTexture, 
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, colorTexture);
     ssrShader.setInt("colorTexture", 3);
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, gMetallic);
+    ssrShader.setInt("gMetallic", 4);
     
     static FullscreenQuad quad; // Reuse
     quad.render();
@@ -945,13 +930,16 @@ void RadianceCascades::computeSSR(Shader& ssrShader, unsigned int colorTexture, 
 
 void RadianceCascades::applyTAA(Shader& taaShader, unsigned int currentFrame, 
                                 const glm::mat4& currentViewProj, const glm::mat4& previousViewProj) {
+    // Reuse the previous output directly instead of copying a full HDR frame.
+    if (taaFrames > 0) std::swap(historyTexture, taaTexture);
     glBindFramebuffer(GL_FRAMEBUFFER, taaFBO);
-    glClear(GL_COLOR_BUFFER_BIT);
-    
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, taaTexture, 0);
+
     taaShader.use();
     taaShader.setMat4("currentViewProj", currentViewProj);
     taaShader.setMat4("previousViewProj", previousViewProj);
-    taaShader.setFloat("frameCounter", float(frameCounter));
+    taaShader.setFloat("frameCounter", float(taaFrames));
+    taaFrames = std::min(taaFrames + 1, 16);
     
     // Bind textures
     glActiveTexture(GL_TEXTURE0);
@@ -970,23 +958,8 @@ void RadianceCascades::applyTAA(Shader& taaShader, unsigned int currentFrame,
     glBindTexture(GL_TEXTURE_2D, gPosition);
     taaShader.setInt("gPosition", 3);
     
-    FullscreenQuad quad;
+    static FullscreenQuad quad;
     quad.render();
-    
-    // Copy result to history buffer for next frame
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, taaFBO);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    
-    // Create temporary FBO for history texture
-    GLuint tempFBO;
-    glGenFramebuffers(1, &tempFBO);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, tempFBO);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, historyTexture, 0);
-    
-    glBlitFramebuffer(0, 0, screenWidth, screenHeight, 0, 0, screenWidth, screenHeight, 
-                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
-    
-    glDeleteFramebuffers(1, &tempFBO);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 

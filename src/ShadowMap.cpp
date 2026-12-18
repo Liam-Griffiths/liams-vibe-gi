@@ -26,6 +26,8 @@ void ShadowMap::setupShadowMap() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER); 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
     
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
     float borderColor[] = { 1.0, 1.0, 1.0, 1.0 };
     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
     
@@ -69,7 +71,10 @@ glm::mat4 ShadowMap::getLightSpaceMatrix(const glm::vec3& lightPos, float lightR
 
     glm::mat4 lightProjection = glm::ortho(-projectionSize, projectionSize, -projectionSize, projectionSize, near_plane, far_plane);
 
-    glm::mat4 lightView = glm::lookAt(lightPos, sceneCenter, glm::vec3(0.0, 1.0, 0.0));
+    // Overhead lights need an up vector independent of the vertical view axis.
+    glm::vec3 direction = dist > 1e-5f ? (sceneCenter - lightPos) / dist : glm::vec3(0, -1, 0);
+    glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, -1) : glm::vec3(0, 1, 0);
+    glm::mat4 lightView = glm::lookAt(lightPos, lightPos + direction, up);
     glm::mat4 lightSpaceMatrix = lightProjection * lightView;
     return lightSpaceMatrix;
 } 

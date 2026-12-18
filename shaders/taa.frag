@@ -78,7 +78,7 @@ void main() {
     vec2 prevUV = TexCoords - velocity;
     
     // Check if previous UV is within bounds
-    if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0) {
+    if (frameCounter == 0.0 || prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0) {
         // Out of bounds - use current frame only
         FragColor = vec4(currentColor, 1.0);
         return;

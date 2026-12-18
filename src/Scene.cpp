@@ -798,9 +798,7 @@ void Scene::loadCornellBox() {
     const float roomDepth = 5.5f;
     const float wallThickness = 0.1f;
 
-    // FLOOR - Glossy reflective surface. Low roughness so screen-space reflections (SSR,
-    // toggle in the GUI) kick in: SSR reflects any surface with roughness <= 0.8, scaled by
-    // (1 - roughness), so a near-mirror floor mirrors the walls/teapot above it.
+    // Silver mirror floor. The forward glass pass samples its reflected image.
     auto floor = std::make_unique<Entity>();
     floor->addComponent(std::make_unique<TransformComponent>(
         glm::vec3(0.0f, -roomHeight/2.0f, 0.0f),
@@ -808,7 +806,7 @@ void Scene::loadCornellBox() {
         glm::vec3(roomWidth, wallThickness, roomDepth)
     ));
     floor->addComponent(std::make_unique<MeshComponent>(cubeMesh.get(), glm::vec3(0.73f, 0.73f, 0.73f))); // Cornell box white
-    floor->addComponent(MaterialComponent::createSolid(glm::vec3(0.73f, 0.73f, 0.73f), 0.08f, 0.0f));
+    floor->addComponent(MaterialComponent::createSolid(glm::vec3(0.94f, 0.96f, 0.98f), 0.035f, 1.0f));
     entities.push_back(std::move(floor));
 
     // CEILING WITH SQUARE SKYLIGHT - Four separate panels leaving a square hole in the center
@@ -916,10 +914,10 @@ void Scene::loadCornellBox() {
     shortBox->addComponent(std::move(emissiveMaterial));
     entities.push_back(std::move(shortBox));
 
-    // AREA LIGHT SOURCE - Positioned above the skylight opening, centered
+    // AREA LIGHT SOURCE - Positioned above the skylight opening
     auto light = std::make_unique<Entity>();
     light->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, roomHeight/2.0f + 0.8f, 0.0f)  // Lowered above the ceiling, centered over skylight
+        glm::vec3(0.32f, roomHeight/2.0f + 0.8f, 0.35f)  // Slightly off-axis through the skylight
     ));
     light->addComponent(std::make_unique<LightComponent>(
         glm::vec3(1.0f, 1.0f, 0.95f),  // Slightly warm white light
@@ -937,22 +935,23 @@ void Scene::loadCornellBox() {
     ));
     spinningTeapot->addComponent(std::make_unique<MeshComponent>(teapotMesh.get(), glm::vec3(0.7f, 0.7f, 0.9f))); // Light blue teapot
     spinningTeapot->addComponent(std::make_unique<RotationComponent>(45.0f, glm::vec3(0.0f, 1.0f, 0.0f))); // Rotate around Y-axis at 45 degrees/second
+    auto glass = MaterialComponent::createSolid(glm::vec3(0.68f, 0.94f, 1.0f), 0.035f, 0.0f);
+    glass->material->transmission = 1.0f;
+    spinningTeapot->addComponent(std::move(glass));
     entities.push_back(std::move(spinningTeapot));
 
-    // Position camera for classic Cornell box viewpoint
-    // The camera should be positioned outside the box looking in
-    camera.position = glm::vec3(1.0f, 1.8f, 18.5f);  // Much further back to see the entire Cornell box
-    camera.yaw = -70.0f;     // Looking toward negative Z (into the box)
-    camera.pitch = 0.0f;     // Level with the center of the box
+    camera.position = glm::vec3(0.0f, 0.65f, 9.2f);
+    camera.yaw = -90.0f;
+    camera.pitch = -4.0f;
     camera.updateCameraVectors();
 
     std::cout << "Cornell box scene loaded with " << entities.size() << " entities." << std::endl;
     std::cout << "Enhanced Cornell box configuration:" << std::endl;
-    std::cout << "  - White floor, four-panel ceiling with square skylight, and back wall" << std::endl;
+    std::cout << "  - Mirror floor, four-panel ceiling with square skylight, and back wall" << std::endl;
     std::cout << "  - Red left wall, green right wall" << std::endl;
     std::cout << "  - Two boxes: tall white box and emissive short box" << std::endl;
     std::cout << "  - Area light source above skylight shining down through opening" << std::endl;
-    std::cout << "  - Small spinning teapot in front of scene" << std::endl;
+    std::cout << "  - Spinning glass teapot in front of scene" << std::endl;
 }
 
 /**
@@ -1154,15 +1153,30 @@ void Scene::loadGLTFScene(const std::string& path) {
     glm::vec3 size = gltfModel.boundsMax - gltfModel.boundsMin;
     float extent = std::max(0.001f, glm::length(size));
 
+    glm::vec3 keyPosition(center.x + size.x * 0.12f, gltfModel.boundsMax.y * 0.95f, center.z);
+    float intensity = extent * 3.0f;
+    if (currentScene == ABEAUTIFULGAME) {
+        // Keep the tabletop beyond the shadow camera's near plane.
+        keyPosition = center + extent * glm::vec3(-0.38f, 0.78f, 0.22f);
+        intensity = 12.0f;
+    }
     auto light = std::make_unique<Entity>();
-    light->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(center.x, gltfModel.boundsMax.y * 0.95f, center.z)));
+    light->addComponent(std::make_unique<TransformComponent>(keyPosition));
     light->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(1.0f, 0.96f, 0.9f), extent * 3.0f, extent * 0.6f));
+        glm::vec3(1.0f, 0.96f, 0.9f), intensity, extent * 0.6f));
     entities.push_back(std::move(light));
 
-    // Drop the camera roughly in the middle of the scene looking down its long axis.
-    camera.position = glm::vec3(center.x, center.y, center.z);
+    // Look along the atrium and frame the tabletop from above.
+    if (currentScene == ABEAUTIFULGAME) {
+        camera.position = center + glm::vec3(0.0f, extent * 0.48f, extent * 0.73f);
+        camera.yaw = -90.0f;
+        camera.pitch = -33.0f;
+    } else {
+        camera.position = center + glm::vec3(size.x * 0.30f, -size.y * 0.30f, 0.0f);
+        camera.yaw = -180.0f;
+        camera.pitch = 7.0f;
+    }
+    camera.updateCameraVectors();
 
     std::cout << "glTF scene ready: " << entities.size() << " entities, bounds extent "
               << extent << std::endl;

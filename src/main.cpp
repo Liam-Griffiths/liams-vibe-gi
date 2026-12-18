@@ -22,7 +22,7 @@
  * Controls:
  * - WASD: Camera movement
  * - Mouse: Look around
- * - 1-6: Scene selection (Cornell Box, Teapot, Stone Floor, Shadow Test, Default, Sponza)
+ * - 1-8: Scene selection (Cornell Box, Teapot, Stone Floor, Shadow Test, Default, Sponza, glTF Sponza, Chess)
  * - Arrow Keys: Move light
  * - K/L: Light height
  * - O/P: Light intensity
@@ -202,8 +202,8 @@ struct InputData {
     std::atomic<bool> cullingToggle{false};    // J key - toggle frustum culling
     std::atomic<bool> samplingToggle{false};   // ? key - cycle sampling methods
     
-    // Scene selection (1-6 keys)
-    std::atomic<int> sceneSelection{-1};       // -1 = no selection, 0-5 = scene index
+    // Scene selection (1-8 keys)
+    std::atomic<int> sceneSelection{-1};       // -1 = no selection, 0-7 = scene index
     
     // Light controls
     std::atomic<float> lightMoveX{0.0f};
@@ -268,7 +268,7 @@ void inputProcessingThread(GLFWwindow* window, InputData& inputData, std::atomic
         
         // Toggle states (handled with static debouncing)
         static bool lastM = false, lastG = false, lastT = false, lastV = false, lastZ = false, lastR = false, lastSpace = false, lastF = false, lastC = false, lastX = false, lastJ = false;
-        static bool last1 = false, last2 = false, last3 = false, last4 = false, last5 = false, last6 = false;
+        static bool sceneHeld[8] = {};
         
         bool currentM = glfwGetKey(window, GLFW_KEY_M) == GLFW_PRESS;
         if (!lastM && currentM) inputData.ambientToggle = true;
@@ -318,31 +318,12 @@ void inputProcessingThread(GLFWwindow* window, InputData& inputData, std::atomic
         if (!lastJ && currentJ) inputData.cullingToggle = true;
         lastJ = currentJ;
         
-        // Scene selection keys (1-6)
-        bool current1 = glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS;
-        if (!last1 && current1) inputData.sceneSelection = 0; // Cornell Box
-        last1 = current1;
-        
-        bool current2 = glfwGetKey(window, GLFW_KEY_2) == GLFW_PRESS;
-        if (!last2 && current2) inputData.sceneSelection = 1; // Teapot Lightbox
-        last2 = current2;
-        
-        bool current3 = glfwGetKey(window, GLFW_KEY_3) == GLFW_PRESS;
-        if (!last3 && current3) inputData.sceneSelection = 2; // Stone Floor
-        last3 = current3;
-        
-        bool current4 = glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS;
-        if (!last4 && current4) inputData.sceneSelection = 3; // Shadow Test
-        last4 = current4;
-        
-        bool current5 = glfwGetKey(window, GLFW_KEY_5) == GLFW_PRESS;
-        if (!last5 && current5) inputData.sceneSelection = 4; // Default Lightbox
-        last5 = current5;
-        
-        bool current6 = glfwGetKey(window, GLFW_KEY_6) == GLFW_PRESS;
-        if (!last6 && current6) inputData.sceneSelection = 5; // Sponza Overhead
-        last6 = current6;
-        
+        for (int i = 0; i < 8; ++i) {
+            bool down = glfwGetKey(window, GLFW_KEY_1 + i) == GLFW_PRESS;
+            if (down && !sceneHeld[i]) inputData.sceneSelection = i;
+            sceneHeld[i] = down;
+        }
+
         // Run at 120 Hz for responsive input
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
@@ -421,7 +402,9 @@ int main() {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, 1280, 800, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
         glBindFramebuffer(GL_FRAMEBUFFER, compositeFBO);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, compositeTexture, 0);
         // Depth attachment so the forward transparent (glass) pass can depth-sort itself
@@ -493,11 +476,11 @@ int main() {
             KOGAN_SPIRAL,
             GOLDEN_HEMISPHERE,
             RANDOM_HEMISPHERE,
-            UNIFORM_RANDOM_HEMISPHERE, // default
+            UNIFORM_RANDOM_HEMISPHERE,
             UNIFORM_HEMISPHERE,
             SAMPLING_METHOD_COUNT
         };
-        int samplingMethod = UNIFORM_RANDOM_HEMISPHERE;
+        int samplingMethod = GOLDEN_HEMISPHERE;
         const char* samplingNames[] = {
             "Cube Face Subdivision",
             "Lat/Lon Subdivision",
@@ -519,8 +502,8 @@ int main() {
         int frameCount = 0;             // Frame counter for FPS calculation
         float fpsTimer = 0.0f;          // FPS calculation timer
         int fps = 0;                    // Current FPS
-        static int lastWidth = 0;       // Previous frame width (for resize detection)
-        static int lastHeight = 0;      // Previous frame height (for resize detection)
+        static int lastWidth = 1280;       // Previous frame width (for resize detection)
+        static int lastHeight = 800;      // Previous frame height (for resize detection)
 
         // Enhanced performance profiler
         PerformanceProfiler profiler;
@@ -704,26 +687,16 @@ int main() {
                 firstFrame = false;
             }
             
-            // Reset temporal accumulation if camera moved significantly
-            // This prevents ghosting artifacts when camera moves
-            static glm::vec3 lastCameraPos(0.0f);
-            static glm::vec3 lastCameraDirection(0.0f);
-            static bool firstCameraFrame = true;
-            
-            glm::vec3 currentCameraDirection = scene.camera.front;
-            float cameraMovement = glm::length(scene.camera.position - lastCameraPos);
-            float cameraRotation = 1.0f - glm::dot(currentCameraDirection, lastCameraDirection);
-            
-            if (firstCameraFrame) {
-                lastCameraPos = scene.camera.position;
-                lastCameraDirection = currentCameraDirection;
-                firstCameraFrame = false;
-            } else if (cameraMovement > 0.05f || cameraRotation > 0.01f) { // Much more sensitive - any camera movement resets
+            // Reproject normal camera motion. Only discard history for abrupt cuts.
+            static glm::vec3 lastCameraPos = scene.camera.position;
+            static glm::vec3 lastCameraDirection = scene.camera.front;
+            if (glm::distance(scene.camera.position, lastCameraPos) > 1.0f ||
+                glm::dot(scene.camera.front, lastCameraDirection) < 0.9f) {
                 rc.resetTemporalAccumulation();
-                lastCameraPos = scene.camera.position;
-                lastCameraDirection = currentCameraDirection;
             }
-            
+            lastCameraPos = scene.camera.position;
+            lastCameraDirection = scene.camera.front;
+
             // Reset temporal accumulation if light moved significantly
             // This prevents ghosting artifacts when lighting changes rapidly
             float lightMovement = glm::length(lightPos - lastLightPos);
@@ -740,7 +713,17 @@ int main() {
             int width, height;
             glfwGetFramebufferSize(window.getGLFWWindow(), &width, &height);
             if (width != lastWidth || height != lastHeight) {
+                if (width < 4 || height < 4) {
+                    glfwWaitEventsTimeout(0.05);
+                    continue;
+                }
                 rc.resize(width, height);
+                for (auto texture : {compositeTexture, backgroundTexture}) {
+                    glBindTexture(GL_TEXTURE_2D, texture);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+                }
+                glBindRenderbuffer(GL_RENDERBUFFER, compositeDepthRBO);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
                 lastWidth = width;
                 lastHeight = height;
                 glViewport(0, 0, width, height);
@@ -784,6 +767,8 @@ int main() {
             
             profiler.beginTimer("shadow_render");
             for (const auto& entity : scene.entities) {
+                auto material = entity->getComponent<MaterialComponent>();
+                if (material && material->material && material->material->transmission >= 0.95f) continue;
                 auto meshComp = entity->getComponent<MeshComponent>();
                 if (meshComp) {
                     auto transform = entity->getComponent<TransformComponent>();
@@ -942,12 +927,9 @@ int main() {
             if (giEnabled) {
                 profiler.beginTimer("gi_setup");
                 rcShader.use();
-                rcShader.setMat4("invView", glm::inverse(view)); // For world space calculations
                 rcShader.setVec3("lightPos", lightPos);          // World space light position
                 rcShader.setVec3("lightColor", lightColor);      // Light color and intensity
                 rcShader.setFloat("lightRadius", lightRadius);   // Light attenuation radius
-                rcShader.setFloat("time", glfwGetTime());         // Time for temporal effects
-                rcShader.setInt("activeCascades", activeCascades); // Dynamic cascade count for quality-aware computation
                 // Quality-dependent ray-march steps and angular budgets.
                 // Per the radiance cascades penumbra criterion, nearAngular is cascade 0's
                 // (small) sample count and farAngular is the cap that the far cascades grow
@@ -974,23 +956,9 @@ int main() {
                 rc.compute(rcShader, rcResolveShader, view, projection, activeCascades);
                 profiler.endTimer("gi_compute");
 
-                // PASS 6: GI QUALITY-DEPENDENT BLUR
-                // Apply blur based on quality level for optimal performance/quality balance
+                // Only the merged cascade is displayed. Its history stays unblurred.
                 profiler.beginTimer("gi_blur");
-                {
-                    switch (qualityLevel) {
-                        case 0: // Super Low: minimal blur for performance
-                            break;
-                        case 1: // Performance: reduced blur (only blur first 2 cascades)
-                            rc.blur(blurShader, activeCascades >= 2 ? 2 : activeCascades);
-                            break;
-                        case 2: // Balanced
-                        case 3: // High
-                        case 4: // Ultra
-                            rc.blur(blurShader, activeCascades);
-                            break;
-                    }
-                }
+                if (qualityLevel > 0) rc.blur(blurShader, 1);
                 profiler.endTimer("gi_blur");
             }
             profiler.endTimer("gi_total");
@@ -1053,14 +1021,7 @@ int main() {
             compositeShader.setInt("shadowMap", 3);
             compositeShader.setInt("ssaoTexture", 10);
 
-            // Bind radiance cascade textures (multi-scale GI data) - only active cascades
-            for (int i = 0; i < activeCascades; ++i) {
-                compositeShader.setInt("rcTexture[" + std::to_string(i) + "]", 4 + i);
-            }
-            // Ensure unused cascade slots are set to safe values
-            for (int i = activeCascades; i < 6; ++i) {
-                compositeShader.setInt("rcTexture[" + std::to_string(i) + "]", 0); // Bind to position texture as safe fallback
-            }
+            compositeShader.setInt("resolvedGI", 4);
             profiler.endTimer("composite_setup");
             
             // Activate and bind all required textures
@@ -1076,7 +1037,7 @@ int main() {
             
             // Bind SSAO texture
             glActiveTexture(GL_TEXTURE10);
-            glBindTexture(GL_TEXTURE_2D, rc.getSSAOBlurTexture());
+            glBindTexture(GL_TEXTURE_2D, qualityLevel > 1 ? rc.getSSAOBlurTexture() : rc.getSSAOTexture());
             
             // Bind emission texture
             glActiveTexture(GL_TEXTURE11);
@@ -1086,16 +1047,8 @@ int main() {
             glActiveTexture(GL_TEXTURE12);
             glBindTexture(GL_TEXTURE_2D, rc.getGMetallic());
             
-            // Bind the per-cascade GI textures for sampling.
-            for (int i = 0; i < activeCascades; ++i) {
-                glActiveTexture(GL_TEXTURE4 + i);
-                glBindTexture(GL_TEXTURE_2D, rc.getTexture(i));
-            }
-            // Bind safe fallback textures to unused cascade slots
-            for (int i = activeCascades; i < 6; ++i) {
-                glActiveTexture(GL_TEXTURE4 + i);
-                glBindTexture(GL_TEXTURE_2D, rc.getGPosition()); // Safe fallback texture
-            }
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, rc.getTexture(0));
 
             profiler.endTimer("composite_textures");
 
@@ -1161,7 +1114,6 @@ int main() {
                 transparentShader.setMat4("projection", projection);
                 transparentShader.setVec3("lightPos", lightPos);
                 transparentShader.setVec3("lightColor", lightColor);
-                transparentShader.setVec3("viewPosCam", scene.camera.position);
                 transparentShader.setVec2("invResolution", glm::vec2(1.0f / width, 1.0f / height));
                 transparentShader.setFloat("refractScale", refractScale);
                 transparentShader.setInt("backgroundTex", 0);
@@ -1189,11 +1141,11 @@ int main() {
                 profiler.endTimer("transparent_total");
             }
 
-            // PASS 9: ANTI-ALIASING (Optional) - DISABLED TO FIX TEXTURE ISSUE
-            unsigned int finalTexture = compositeTexture;
-            
-            // TEMPORARILY DISABLE AA TO ISOLATE TEXTURE ISSUE
             // PASS 9: ANTI-ALIASING (FXAA or TAA)
+            unsigned int finalTexture = compositeTexture;
+            static int previousAA = antiAliasingMode;
+            if (previousAA != antiAliasingMode) rc.resetTemporalAccumulation();
+            previousAA = antiAliasingMode;
             if (antiAliasingMode == 1) { // FXAA
                 profiler.beginTimer("fxaa_total");
                 rc.applyFXAA(fxaaShader, finalTexture);
@@ -1336,7 +1288,7 @@ int main() {
                 if (ImGui::CollapsingHeader("Keyboard Shortcuts")) {
                     ImGui::TextColored(COL_MUTED,
                         "WASD: move   Mouse: look   Space: pause/cursor\n"
-                        "1-6: scene   G/T/F: GI/SSAO/SSR   M: ambient\n"
+                        "1-8: scene   G/T/F: GI/SSAO/SSR   M: ambient\n"
                         "Z: quality   C: AA   J: culling   ?: sampling\n"
                         "Arrows: move light   K/L: height   O/P: intensity   I/U: radius\n"
                         "X: perf metrics   R: reset accumulation");
@@ -1378,6 +1330,7 @@ int main() {
             int selectedScene = inputData.sceneSelection.exchange(-1);
             if (selectedScene >= 0 && selectedScene <= 7) {
                 scene.loadScene(static_cast<Scene::SceneType>(selectedScene));
+                if (selectedScene == Scene::CORNELL_BOX) ssrEnabled = true;
                 // Big building-scale scenes need a much larger cascade interval than the
                 // Cornell-box default so GI reaches across the space.
                 giCascadeInterval = (selectedScene == Scene::GLTF_SPONZA) ? 2.0f : 0.125f;

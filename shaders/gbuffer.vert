@@ -12,7 +12,8 @@ out vec3 ViewNormal;
 out vec2 TexCoords;
 out vec3 ViewTangent;
 out vec3 ViewBitangent;
-out vec2 Velocity; // Motion vector (simplified, no jittering)
+out vec4 PreviousClip;
+out vec4 CurrentClip;
 
 uniform mat4 model;
 uniform mat4 view;
@@ -35,16 +36,9 @@ void main()
     ViewTangent = mat3(transpose(inverse(view * model))) * aTangent;
     ViewBitangent = mat3(transpose(inverse(view * model))) * aBitangent;
     
-    // Simplified motion vectors for effects that might still need them
-    vec4 currentClip = projection * viewPos;
-    vec4 previousViewPos = previousView * vec4(FragPos, 1.0);
-    vec4 previousClip = previousProjection * previousViewPos;
-    
-    vec2 currentScreen = (currentClip.xy / currentClip.w) * 0.5 + 0.5;
-    vec2 previousScreen = (previousClip.xy / previousClip.w) * 0.5 + 0.5;
-    
-    // Simple, clean motion vector
-    Velocity = currentScreen - previousScreen;
-    
-    gl_Position = currentClip;
-} 
+    // Divide after interpolation so long triangles and near-plane crossings
+    // reproject the actual fragment instead of interpolating vertex velocities.
+    CurrentClip = projection * viewPos;
+    PreviousClip = previousProjection * previousView * vec4(FragPos, 1.0);
+    gl_Position = CurrentClip;
+}

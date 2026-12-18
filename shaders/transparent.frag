@@ -13,9 +13,9 @@ uniform sampler2D gPosition;     // opaque view-space positions, for occlusion t
 uniform vec2 invResolution;
 
 uniform mat4 view;
+uniform mat4 projection;
 uniform vec3 lightPos;           // world space
 uniform vec3 lightColor;
-uniform vec3 viewPosCam;         // camera world pos (unused dir; kept for parity)
 
 // Material
 uniform vec3 baseColor;
@@ -42,44 +42,33 @@ void main()
     // --- Refraction offset: bend the view ray and sample the opaque scene behind ---
     float eta = 1.0 / max(ior, 1.0001);
     vec3 R = refract(I, N, eta);
-    // Scale the screen-space offset by surface depth so distant glass distorts less.
-    vec2 offset = R.xy * refractScale / max(-ViewPos.z, 0.5);
+    // Project a point along the transmitted ray. With IOR 1 the projected
+    // incident ray stays exactly at uv, including at the edges of the screen.
+    vec4 clip = projection * vec4(ViewPos + R * refractScale, 1.0);
+    vec2 target = clamp(clip.xy / clip.w * 0.5 + 0.5, invResolution, 1.0 - invResolution);
+    float targetZ = texture(gPosition, target).z;
+    if (targetZ < 0.0 && targetZ > ViewPos.z) target = uv;
 
-    // Roughness-driven blur: a few taps spread by roughness (frosted glass).
-    float blur = roughness * 0.04;
-    vec3 bg = vec3(0.0);
-    const int TAPS = 5;
-    vec2 dirs[5] = vec2[](vec2(0.0), vec2(1.0,0.0), vec2(-1.0,0.0), vec2(0.0,1.0), vec2(0.0,-1.0));
-    for (int i = 0; i < TAPS; ++i) {
-        vec2 s = clamp(uv + offset + dirs[i] * blur, vec2(0.001), vec2(0.999));
-        bg += texture(backgroundTex, s).rgb;
+    vec3 bg = texture(backgroundTex, target).rgb;
+    if (roughness > 0.06) {
+        vec2 radius = roughness * roughness * 10.0 * invResolution;
+        bg = (bg * 2.0 + texture(backgroundTex, target + radius.xy).rgb
+                       + texture(backgroundTex, target - radius.xy).rgb
+                       + texture(backgroundTex, target + vec2(radius.x, -radius.y)).rgb
+                       + texture(backgroundTex, target - vec2(radius.x, -radius.y)).rgb) / 6.0;
     }
-    bg /= float(TAPS);
 
-    vec3 transmitted = bg * baseColor;        // tint the background by glass color
-
-    // --- Surface shading for the non-transmitted part ---
-    vec3 lightView = (view * vec4(lightPos, 1.0)).xyz;
-    vec3 L = normalize(lightView - ViewPos);
-    float NdotL = max(dot(N, L), 0.0);
-    vec3 litSurface = baseColor * (0.15 + NdotL * lightColor);
-
-    // How much we see through: transmission (glass) or low opacity (alpha blend).
+    vec3 L = normalize((view * vec4(lightPos, 1.0)).xyz - ViewPos);
+    vec3 key = lightColor / (1.0 + lightColor);
     float seeThrough = clamp(max(transmission, 1.0 - opacity), 0.0, 1.0);
-    vec3 col = mix(litSurface, transmitted, seeThrough);
+    vec3 surface = baseColor * (0.15 + max(dot(N, L), 0.0) * key);
+    vec3 col = mix(surface, pow(bg, vec3(2.2)) * baseColor, seeThrough);
 
-    // --- Fresnel edge reflection (approx, no env map) ---
-    float F0 = 0.04;
-    float fres = F0 + (1.0 - F0) * pow(1.0 - max(dot(N, -I), 0.0), 5.0);
-    vec3 reflColor = vec3(0.7) * lightColor;  // cheap sky/key approximation
-    col = mix(col, reflColor, fres);
-
-    // --- Specular highlight from the main light (Blinn-Phong) ---
-    vec3 V = -I;
-    vec3 H = normalize(L + V);
-    float shininess = mix(8.0, 128.0, 1.0 - roughness);
-    float spec = pow(max(dot(N, H), 0.0), shininess);
-    col += spec * lightColor;
-
-    FragColor = vec4(col, 1.0);
+    float f0 = (1.0 - eta) / (1.0 + eta);
+    float fresnel = mix(f0 * f0, 1.0, pow(clamp(1.0 + dot(N, I), 0.0, 1.0), 5.0));
+    vec3 reflected = transpose(mat3(view)) * reflect(I, N);
+    vec3 sky = mix(vec3(0.09), vec3(0.64, 0.78, 1.0), reflected.y * 0.5 + 0.5);
+    float spec = pow(max(dot(N, normalize(L - I)), 0.0), mix(256.0, 8.0, roughness));
+    col = mix(col, sky, fresnel) + spec * key * (1.0 - roughness);
+    FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
 }

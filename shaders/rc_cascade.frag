@@ -10,9 +10,6 @@ uniform sampler2D gAlbedo;
 uniform sampler2D gLinearDepth;
 uniform sampler2D gEmission;
 uniform sampler2D previousCascade;
-uniform sampler2D temporalBuffer;
-uniform sampler2D gVelocity;     // Screen-space motion vector (UV delta), from G-buffer
-
 // Cascade parameters
 uniform int cascadeIndex;
 uniform float minDistance;
@@ -20,18 +17,10 @@ uniform float maxDistance;
 uniform int angularSamples;
 uniform bool hasPreviousCascade;
 
-// New cascade blending parameters for smooth transitions
-uniform float cascadeOverlapStart;
-uniform float cascadeOverlapEnd;
-uniform bool enableCascadeBlending;
-
 // Rendering parameters
 uniform int frameCounter;
-uniform bool useTemporalAccumulation;
 uniform mat4 view;
 uniform mat4 projection;
-uniform mat4 invView;
-uniform float time;
 
 // Lighting parameters
 uniform vec3 lightPos;
@@ -181,18 +170,12 @@ float calculateSoftAttenuation(float distance, float radius) {
     return falloff * rangeFactor;
 }
 
-vec4 computeRadiance(vec2 uv, int index) {
+vec4 computeRadiance(vec2 uv) {
     vec3 viewPos = texture(gPosition, uv).xyz;
-    // Decode octahedral normal
-    vec2 enc = texture(gNormal, uv).rg;
-    vec3 normal = octDecode(enc);
-    if (length(normal) < 0.1) return vec4(0.0, 0.0, 0.0, 1.0);
-    
-    // Convert to world space
-    vec3 worldPos = (invView * vec4(viewPos, 1.0)).xyz;
-    mat3 invViewNormal = mat3(invView);
-    vec3 worldNormal = invViewNormal * normal;
-    
+    if (viewPos.z >= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    vec3 normal = octDecode(texture(gNormal, uv).rg);
+    vec3 lightView = (view * vec4(lightPos, 1.0)).xyz;
+
     vec3 gi = vec3(0.0);
     int numHits = 0;
     
@@ -220,17 +203,15 @@ vec4 computeRadiance(vec2 uv, int index) {
     for (int s = 0; s < numSamples; ++s) {
         // Get well-distributed sample direction, then toroidally shift it (CP rotation).
         vec2 sampleUV = fract(getSample(s, numSamples, uv) + cpRotation);
-        vec3 worldDir = getHemisphereSample(worldNormal, sampleUV);
-        
+        vec3 direction = getHemisphereSample(normal, sampleUV);
         float stepSize = (maxDist - minDist) / float(numSteps);
-        float t = minDist;
-        bool hit = false;
-        
-        while (t < maxDist) {
-            vec3 worldSamplePos = worldPos + worldDir * t;
-            // Project back to view space for sampling
-            vec4 viewSample = view * vec4(worldSamplePos, 1.0);
-            vec4 clip = projection * viewSample;
+
+        // March in view space. Jitter inside each bin to avoid fixed bands of missed hits.
+        float jitter = fract(cpRotation.x + float(s) * 0.618034);
+        for (int stepIndex = 0; stepIndex < numSteps; ++stepIndex) {
+            float t = minDist + (float(stepIndex) + jitter) * stepSize;
+            vec3 viewSample = viewPos + direction * t;
+            vec4 clip = projection * vec4(viewSample, 1.0);
             if (clip.w <= 0.0) break;
             vec2 sampleUV = (clip.xy / clip.w) * 0.5 + 0.5;
             if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0) break;
@@ -242,88 +223,37 @@ vec4 computeRadiance(vec2 uv, int index) {
                 // Decode sample normal
                 vec2 sampleEnc = texture(gNormal, sampleUV).rg;
                 vec3 sampleViewNormal = octDecode(sampleEnc);
-                vec3 sampleWorldNormal = invViewNormal * sampleViewNormal;
-                vec3 sampleToLight = lightPos - worldSamplePos;
-                float distToLight = length(sampleToLight);
+                // A ray leaving a surface cannot strike that same plane. Reject
+                // grazing self-hits and surfaces facing away from the receiver.
+                if (dot(sampleViewNormal, direction) >= 0.0) continue;
+                vec3 sampleToLight = lightView - viewSample;
+                float distToLight = max(length(sampleToLight), 1e-4);
                 vec3 lightDir = sampleToLight / distToLight;
-                float diff = max(dot(sampleWorldNormal, lightDir), 0.0);
+                float diff = max(dot(sampleViewNormal, lightDir), 0.0);
                 
                 float att = calculateSoftAttenuation(distToLight, lightRadius);
                 vec3 direct = sampleAlbedo * lightColor * diff * att;
-                float cosTerm = max(0.0, dot(worldNormal, worldDir));
-                
                 // Add emission contribution (increased for better range)
                 vec3 emission = texture(gEmission, sampleUV).rgb;
                 
-                gi += (direct + emission * 8.0) * cosTerm; // Increased emission multiplier for better range
-                hit = true;
+                gi += direct + emission * 8.0; // Increased emission multiplier for better range
                 numHits++;
                 break;
             }
-            t += stepSize;
-        }
-        
-        // Cascade merge operator M(R_near, R_far) = I_near + exp(-tau_near) * I_far
-        // (arXiv:2408.14425 eq. 11). This ray found no occluder within the cascade's
-        // interval, so its near-field transmittance is ~1 and the far (previous) cascade's
-        // radiance propagates through essentially unattenuated - no lossy fixed weight.
-        if (!hit && hasPreviousCascade) {
-            vec3 prevRadiance = texture(previousCascade, TexCoords).rgb;
-            float cosTerm = max(0.0, dot(worldNormal, worldDir));
-            float transmittance = 1.0; // near interval was clear for this direction
-
-            // Only the overlap fade remains, purely to avoid double-counting energy in the
-            // band where this cascade's interval overlaps the next one's.
-            if (enableCascadeBlending) {
-                float blendFactor = smoothstep(cascadeOverlapStart, cascadeOverlapEnd, t);
-                transmittance *= (1.0 - blendFactor);
-            }
-
-            gi += prevRadiance * transmittance * cosTerm;
         }
     }
-    
-    if (numSamples > 0) {
-        gi /= float(numSamples);
-    }
+
+    // Cosine-weighted sampling already includes the Lambert cosine. All misses
+    // share one coarser estimate, so fetch it once and weight by the clear fraction.
+    gi /= float(numSamples);
     float beta = float(numSamples - numHits) / float(numSamples);
-    
-    // Temporal accumulation with motion-vector reprojection.
-    // Sampling history at the *reprojected* UV (TexCoords - velocity) instead of the
-    // current pixel is what lets the per-frame-rotated samples (above) accumulate into
-    // smooth GI under camera motion instead of smearing/ghosting.
-    if (useTemporalAccumulation && frameCounter > 0) {
-        vec2 velocity = texture(gVelocity, TexCoords).xy;
-        vec2 prevUV = TexCoords - velocity;
+    if (hasPreviousCascade && beta > 0.0)
+        gi += beta * texture(previousCascade, uv).rgb;
 
-        // Disocclusion / off-screen guard: reject history that reprojects outside the
-        // frame so newly-revealed surfaces don't inherit stale lighting.
-        bool validHistory = all(greaterThanEqual(prevUV, vec2(0.0))) &&
-                            all(lessThanEqual(prevUV, vec2(1.0)));
-
-        if (validHistory) {
-            vec4 temporal = texture(temporalBuffer, prevUV);
-            vec3 temporalGi = temporal.rgb;
-            float temporalBeta = temporal.a;
-
-            if (length(temporalGi) > 0.001) {
-                // Base responsiveness (cascade 0 reacts faster). Bias toward the current
-                // frame as on-screen motion grows: this is a cheap stand-in for a full
-                // neighbourhood variance clamp and suppresses ghosting trails while the
-                // estimate is still settling.
-                float baseBlend = (cascadeIndex == 0) ? 0.35 : 0.25;
-                float motion = clamp(length(velocity) * 64.0, 0.0, 1.0);
-                float blendFactor = mix(baseBlend, 1.0, motion);
-                gi = mix(temporalGi, gi, blendFactor);
-                beta = mix(temporalBeta, beta, blendFactor);
-            }
-        }
-    }
-    
     return vec4(gi, beta);
 }
 
 void main() {
-    vec4 radiance = computeRadiance(TexCoords, cascadeIndex);
+    vec4 radiance = computeRadiance(TexCoords);
     FragColor = radiance;
 } 

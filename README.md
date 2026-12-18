@@ -25,22 +25,25 @@ Captured on a Macbook Pro M1:
 
 https://github.com/user-attachments/assets/a51b0a0b-0d9b-4396-a30d-41c1cc8b7b08
 
+## Inspecting glass and reflections
+
+Press **1** to open the Cornell Box with reflections enabled. Press **F** to compare the mirror floor with its environment fallback. Adjust **Glass Refraction** to change how strongly the teapot distorts the room behind it. Press **7** to return to the atrium or **8** to inspect the chess pieces.
+
+Reflections trace opaque surfaces visible in the current frame. Off-screen objects and the forward-rendered glass do not appear in the mirror. Glass samples a single copy of the scene, so overlapping glass surfaces do not refract one another.
+
 ## ⚠️ Current Status & Warnings
 
 ### What's Working (Somewhat)
-- ✅ Basic radiance cascades implementation (3-5 cascades)
+- ✅ Screen-space global illumination (2–5 cascades)
 - ✅ Cornell box scene with proper lighting
-- ✅ Scene switching (1-6 keys) - though not all scenes work
+- ✅ Scene switching (keys 1–8)
 - ✅ Real-time camera controls
 - ✅ Multiple quality levels
 - ✅ Basic performance monitoring
 
 ### What's Broken/Incomplete
-- ❌ **SSAO shader compilation errors** (normal variable issues)
-- ❌ **Sponza scene not working** (loads but doesn't render properly)
 - ❌ **Frustum culling system** (too aggressive, disabled by default)
 - ❌ Temporal accumulation stability issues
-- ❌ SSR (Screen Space Reflections) - partially implemented
 - ❌ TAA (Temporal Anti-Aliasing) - needs work
 - ❌ PBR material system - inconsistent 
 - ❌ Multi-light support - limited
@@ -51,7 +54,7 @@ https://github.com/user-attachments/assets/a51b0a0b-0d9b-4396-a30d-41c1cc8b7b08
 
 ### Known Issues
 - Shader compilation failures on certain configurations
-- **Sponza scene broken** - loads model but doesn't render/display properly
+- **Legacy OBJ Sponza scene broken** - loads model but doesn't render/display properly
 - Performance drops in complex scenes
 - Culling system too aggressive (disabled by default)
 - Temporal filtering artifacts
@@ -82,19 +85,21 @@ This implementation attempts to follow the concepts outlined in Alexander Sannik
 ### Scene Navigation
 - **WASD**: Camera movement
 - **Mouse**: Look around  
-- **1-6**: Switch between scenes:
-  - 1: Cornell Box (default - working)
+- **1–8**: Switch between scenes:
+  - 1: Cornell Box with a mirror floor and spinning glass teapot
   - 2: Teapot Lightbox (working)
   - 3: Stone Floor PBR (partial)
   - 4: Shadow Test (experimental)
   - 5: Default Lightbox (working)
-  - 6: Sponza Overhead (**broken**)
+  - 6: Sponza Overhead (legacy OBJ)
+  - 7: Sponza atrium (glTF, default)
+  - 8: A Beautiful Game (glTF chess set with glass)
 - **ESC**: Exit
 
 ### Rendering Settings
 - **Z**: Cycle quality levels (2-5 cascades)
 - **G**: Toggle global illumination
-- **T**: Toggle SSAO (currently broken)
+- **T**: Toggle SSAO
 - **F**: Toggle SSR (experimental)
 - **C**: Cycle anti-aliasing modes
 - **J**: Toggle frustum culling
@@ -171,7 +176,7 @@ vcpkg install glfw3 glm freetype
    cmake --build . --config Release
    ```
 
-**Expected issues**: Shader compilation errors, performance problems, visual artifacts, Sponza scene not working.
+**Expected issues**: Shader compilation errors, performance problems, visual artifacts, issues with legacy OBJ Sponza.
 
 ## Project Structure
 ```
@@ -183,7 +188,7 @@ vibe-gi/
 │   └── [other files]     # Various states of completion
 ├── shaders/              # GLSL shaders (some broken)
 │   ├── rc_cascade.frag   # Core GI shader
-│   ├── ssao.frag         # Broken SSAO shader
+│   ├── ssao.frag         # SSAO shader
 │   └── [others]          # Mixed working/broken state
 ├── include/              # Headers
 ├── models/               # Test models (teapot, sponza, etc.)
