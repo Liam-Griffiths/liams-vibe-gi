@@ -9,9 +9,11 @@ uniform sampler2D gAlbedo;
 uniform sampler2D gEmission; // New: emission texture for emissive materials
 uniform sampler2D gMetallic; // Metallic channel (R8) for PBR F0
 uniform sampler2DShadow shadowMap;
-uniform sampler2D resolvedGI;
+layout(binding=4) uniform sampler3D irradiance;
+uniform vec3 giOrigin;
+uniform float giExtent, giStrength;
+uniform bool indirectOnly;
 uniform sampler2D ssaoTexture; // New: SSAO texture
-uniform int activeCascades; // Number of active cascades for current quality level
 
 // Lighting uniforms
 uniform vec3 lightPos;
@@ -28,11 +30,8 @@ uniform bool enableSkybox;  // Procedural sky for background pixels
 uniform float shadowBias;          // Slope-scaled depth bias; raise to kill acne/streaks
 uniform float shadowSoftnessScale; // PCF radius multiplier; raise to soften jagged edges
 
-// SSGI parameters
-uniform float ssgiStrength;
 uniform float ambientStrength;
 uniform float ssaoStrength; // New: SSAO strength
-uniform float skyGiStrength; // Environment-irradiance fallback where screen-space GI is missing
 
 // Canonical octahedral normal decode - exact inverse of octEncode() in gbuffer.frag. This is
 // the single shared decode every consumer must use; ssr.frag previously rolled its own
@@ -128,28 +127,18 @@ float calculateSoftAttenuation(float distance, float radius) {
     return falloff * rangeFactor;
 }
 
-// Reconstruct from actual half-resolution probe centres. Filtering radiance
-// before testing geometry would leak bright surfaces across silhouettes.
-vec3 bilateralGI(vec3 position, vec3 normal) {
-    ivec2 size = textureSize(resolvedGI, 0);
-    vec2 grid = TexCoords * vec2(size);
-    vec3 sum = vec3(0.0);
-    float weights = 0.0;
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            ivec2 p = clamp(ivec2(grid) + ivec2(x,y), ivec2(0), size - 1);
-            vec2 delta = vec2(p) + 0.5 - grid;
-            vec2 uv = (vec2(p) + 0.5) / vec2(size);
-            vec3 other = texture(gPosition, uv).xyz;
-            vec3 n = octDecode(texture(gNormal, uv).rg);
-            float planeError = abs(dot(normal, other - position));
-            float weight = exp(-dot(delta, delta) - 16.0 * (1.0 - dot(n, normal))
-                               - planeError / max(0.015, -position.z * 0.003));
-            sum += texelFetch(resolvedGI, p, 0).rgb * weight;
-            weights += weight;
-        }
+// Three signed-axis lookups reconstruct the diffuse response. Offset the
+// sample toward free space to keep a surface from gathering through its wall.
+vec3 worldGI(vec3 world, vec3 n) {
+    float count = float(textureSize(irradiance, 0).y);
+    vec3 p = (world - giOrigin) * (count / giExtent) + 0.65 * n;
+    vec3 uv = clamp(p, vec3(0.5), vec3(count - 0.5)) / count;
+    vec4 total = vec4(0);
+    for (int axis = 0; axis < 3; ++axis) {
+        float face = float(2 * axis + int(n[axis] < 0.0));
+        total += n[axis] * n[axis] * texture(irradiance, vec3((uv.x + face) / 6.0, uv.yz));
     }
-    return sum / max(weights, 1e-4);
+    return total.rgb / max(total.a, 0.05);
 }
 
 // Procedural sky: horizon-to-zenith gradient with a sun glow, tinted by the light hue so
@@ -189,7 +178,7 @@ void main()
     // (a real fragment is never exactly at the view-space origin). NB: the decoded normal
     // is always unit-length, so a normal-based test would never fire - use position.
     if (dot(position, position) < 1e-6) {
-        if (enableSkybox) {
+        if (enableSkybox && !indirectOnly) {
             vec4 clip = vec4(TexCoords * 2.0 - 1.0, 1.0, 1.0);
             vec4 viewH = invProjection * clip;
             vec3 viewDir = normalize(viewH.xyz / viewH.w);
@@ -242,23 +231,14 @@ void main()
     vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
     vec3 directDiffuse = kD * (nDotL / PI) * lightRadiance;
     
-    // Cascade zero already incorporates the farther intervals during tracing.
-    vec3 indirectDiffuse = vec3(0.0);
-    if (activeCascades > 0 && ssgiStrength > 0.0)
-        indirectDiffuse = bilateralGI(fragPos, normal) * ssgiStrength;
-
-    // --- Environment-irradiance fallback (fixes the scene going dark near walls) ---
-    // Screen-space GI only gathers light from on-screen surfaces, so when a wall fills the
-    // view the indirect term collapses to ~0. Where that happens, substitute sky/hemisphere
-    // irradiance in the surface-normal direction so the surface still receives bounce light.
-    // This is a cheap stand-in for a rear-facing GI probe: it doesn't double up where SSGI
-    // already has data, it only fills the holes.
-    {
-        vec3 worldN = normalize(mat3(invView) * normal);
-        vec3 envIrradiance = enableSkybox ? proceduralSky(worldN) : vec3(0.5);
-        float giLum = dot(indirectDiffuse, vec3(0.299, 0.587, 0.114));
-        float fillAmount = 1.0 / (1.0 + 2.0 * giLum);
-        indirectDiffuse += envIrradiance * skyGiStrength * fillAmount;
+    vec3 indirectDiffuse = vec3(0);
+    if (giStrength > 0.0) {
+        vec3 world = (invView * vec4(fragPos, 1)).xyz;
+        indirectDiffuse = worldGI(world, normalize(mat3(invView) * normal)) * giStrength;
+    }
+    if (indirectOnly) {
+        FragColor = vec4(pow(indirectDiffuse / (1.0 + indirectDiffuse), vec3(1.0/2.2)), 1);
+        return;
     }
 
     float ao = ssaoStrength > 0.0 ? texture(ssaoTexture, TexCoords).r : 1.0;

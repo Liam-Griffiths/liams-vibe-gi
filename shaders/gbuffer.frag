@@ -2,10 +2,9 @@
 layout (location = 0) out vec3 gPosition;
 layout (location = 1) out vec2 gNormal; // Octahedral-encoded normal
 layout (location = 2) out vec4 gAlbedo;
-layout (location = 3) out float gLinearDepth;
-layout (location = 4) out vec2 gVelocity; // New: motion vector output
-layout (location = 5) out vec3 gEmission; // New: emission output
-layout (location = 6) out float gMetallic; // Metallic (own R8 target; roughness stays in gAlbedo.a)
+layout (location = 3) out vec2 gVelocity; // New: motion vector output
+layout (location = 4) out vec3 gEmission; // New: emission output
+layout (location = 5) out float gMetallic; // Metallic (own R8 target; roughness stays in gAlbedo.a)
 
 in vec3 FragPos;
 in vec3 Normal;
@@ -174,7 +173,6 @@ void main()
     }
     gMetallic = metallic;
 
-    gLinearDepth = -ViewPos.z;
     
     // Store velocity for TAA
     gVelocity = PreviousClip.w > 0.0

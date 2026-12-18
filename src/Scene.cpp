@@ -29,23 +29,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 
-/**
- * Scene Constructor - Initialize scene with default content
- * 
- * Creates the main scene and loads the default teapot lightbox demo.
- * Sets up camera at a good viewing position for the demo content.
- */
-Scene::Scene() : camera(glm::vec3(0.0f, 0.0f, 5.0f)), currentScene(GLTF_SPONZA) {
-    // Default to the glTF Sponza PBR scene (run scripts/fetch_sponza.sh to get the asset).
-    loadScene(GLTF_SPONZA);
-
-    // Alternative scenes available for different testing scenarios:
-    // loadCornellBox();        // Classic Cornell box test scene
-    // loadTeapotLightbox();    // Teapot with PBR materials in lightbox setup
-    // loadStoneFloorScene();   // PBR material testing with detailed textures
-    // loadShadowTestScene();   // Shadow mapping testing with multiple objects
-    // loadDefaultLightbox();   // Basic geometry for simple lighting tests
-    // loadSponzaScene();       // Large architectural scene with overhead lighting
+Scene::Scene(SceneType initial) : camera(glm::vec3(0.0f, 0.0f, 5.0f)), currentScene(initial) {
+    loadScene(initial);
 }
 
 /**
@@ -158,7 +143,8 @@ void Scene::loadDefaultLightbox() {
     auto light = std::make_unique<Entity>();
     light->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 0.0f, 0.0f)));
     light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 1.0f), 3.0f));
-    light->addComponent(std::make_unique<MeshComponent>(Mesh::createSphere(0.1f, 20, 20).get(), glm::vec3(1.0f, 1.0f, 1.0f)));
+    lightMesh = Mesh::createSphere(0.1f, 20, 20);
+    light->addComponent(std::make_unique<MeshComponent>(lightMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
     entities.push_back(std::move(light));
 
     // Position camera inside the box
@@ -560,7 +546,8 @@ void Scene::loadTeapotLightbox() {
     auto light = std::make_unique<Entity>();
     light->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 2.2f, 0.0f))); // Higher position
     light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 0.95f), 12.0f, 8.0f)); // Large radius for very soft light
-    light->addComponent(std::make_unique<MeshComponent>(Mesh::createSphere(0.15f, 20, 20).get(), glm::vec3(1.0f, 1.0f, 1.0f))); // Larger sphere
+    lightMesh = Mesh::createSphere(0.15f, 20, 20);
+    light->addComponent(std::make_unique<MeshComponent>(lightMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f))); // Larger sphere
     entities.push_back(std::move(light));
 
     // Position camera for optimal viewing of larger lightbox with all objects
@@ -650,7 +637,7 @@ void Scene::loadStoneFloorScene() {
     auto light = std::make_unique<Entity>();
     light->addComponent(std::make_unique<TransformComponent>(glm::vec3(0.0f, 3.0f, 0.0f)));
     light->addComponent(std::make_unique<LightComponent>(glm::vec3(1.0f, 1.0f, 0.95f), 15.0f, 10.0f)); // Strong, slightly warm light
-    auto lightMesh = Mesh::createSphere(0.2f, 20, 20);
+    lightMesh = Mesh::createSphere(0.2f, 20, 20);
     light->addComponent(std::make_unique<MeshComponent>(lightMesh.get(), glm::vec3(1.0f, 1.0f, 1.0f)));
     entities.push_back(std::move(light));
 
@@ -1003,22 +990,7 @@ std::string Scene::getSceneName(SceneType sceneType) const {
     }
 }
 
-/**
- * Load Sponza Scene with Dramatic Overhead Lighting
- * 
- * Creates a large-scale architectural scene featuring the Sponza atrium model
- * with dramatic overhead lighting to showcase global illumination. This scene
- * demonstrates:
- * - Large architectural spaces
- * - Complex geometry and shadows
- * - Dramatic directional lighting from above
- * - Multi-material surfaces
- * - Realistic scale and proportions
- * 
- * The Sponza model is positioned with strong overhead lighting to create
- * beautiful shadow patterns and demonstrate the GI system's ability to
- * handle complex architectural scenes.
- */
+// Untextured OBJ reference for comparison with the glTF atrium.
 void Scene::loadSponzaScene() {
     // Clear any existing entities
     entities.clear();
@@ -1045,82 +1017,22 @@ void Scene::loadSponzaScene() {
         std::cout << "Successfully loaded Sponza model" << std::endl;
     }
 
-    // MAIN SPONZA ARCHITECTURE - Properly scaled two-story building
-    auto sponzaBuilding = std::make_unique<Entity>();
-    sponzaBuilding->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, 0.0f, 0.0f),      // Position: centered at origin
-        glm::vec3(0.0f, 0.0f, 0.0f),      // Rotation: no rotation needed
-        glm::vec3(0.1f, 0.1f, 0.1f)       // Scale: 10x larger than tiny, but manageable size
-    ));
-    sponzaBuilding->addComponent(std::make_unique<MeshComponent>(sponzaMesh.get(), glm::vec3(0.9f, 0.85f, 0.8f))); // Warm stone color
-    entities.push_back(std::move(sponzaBuilding));
+    // The OBJ already spans about 35 world units. Keep the atrium, light,
+    // shadow projection and world-space probe spacing on the same scale.
+    auto building = std::make_unique<Entity>();
+    building->addComponent(std::make_unique<TransformComponent>());
+    building->addComponent(std::make_unique<MeshComponent>(sponzaMesh.get(), glm::vec3(0.9f, 0.85f, 0.8f)));
+    entities.push_back(std::move(building));
 
-    // DRAMATIC OVERHEAD LIGHTING SETUP  
-    // Main overhead light - positioned above the atrium like sunlight
-    auto mainOverheadLight = std::make_unique<Entity>();
-    mainOverheadLight->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, 80.0f, 0.0f)     // High above the Sponza atrium (scaled appropriately)
-    ));
-    mainOverheadLight->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(1.0f, 0.95f, 0.85f),   // Warm sunlight color
-        250.0f,                          // Strong intensity scaled for 0.1 building
-        40.0f                            // Large radius for soft area lighting
-    ));
-    entities.push_back(std::move(mainOverheadLight));
+    auto light = std::make_unique<Entity>();
+    light->addComponent(std::make_unique<TransformComponent>(glm::vec3(4, 15, 0)));
+    light->addComponent(std::make_unique<LightComponent>(glm::vec3(1, 0.95f, 0.85f), 70.0f, 24.0f));
+    entities.push_back(std::move(light));
 
-    // SECONDARY LIGHTING - Fill lights positioned around the atrium
-    // Left fill light 
-    auto leftFillLight = std::make_unique<Entity>();
-    leftFillLight->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(-40.0f, 30.0f, 0.0f)   // Left side, elevated position
-    ));
-    leftFillLight->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(0.8f, 0.9f, 1.0f),     // Cool blue fill light
-        80.0f,                           // Scaled intensity 
-        25.0f                            // Appropriate radius for lighting
-    ));
-    entities.push_back(std::move(leftFillLight));
-
-    // Right fill light
-    auto rightFillLight = std::make_unique<Entity>();
-    rightFillLight->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(40.0f, 30.0f, 0.0f)    // Right side, elevated position
-    ));
-    rightFillLight->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(1.0f, 0.8f, 0.6f),     // Warm orange fill light
-        60.0f,                           // Scaled intensity
-        25.0f                            // Appropriate radius for lighting
-    ));
-    entities.push_back(std::move(rightFillLight));
-
-    // ACCENT LIGHTING - Architectural accent lights
-    // Front accent light 
-    auto frontAccentLight = std::make_unique<Entity>();
-    frontAccentLight->addComponent(std::make_unique<TransformComponent>(
-        glm::vec3(0.0f, 20.0f, 30.0f)    // Front of atrium, elevated position
-    ));
-    frontAccentLight->addComponent(std::make_unique<LightComponent>(
-        glm::vec3(1.0f, 0.7f, 0.4f),     // Warm accent color
-        40.0f,                           // Scaled intensity
-        15.0f                            // Medium radius for focused lighting
-    ));
-    entities.push_back(std::move(frontAccentLight));
-
-    // Position camera to view the Sponza atrium
-    // Place camera at a good position to see the architecture 
-    camera.position = glm::vec3(0.0f, 5.0f, 25.0f);   // Outside the atrium, elevated view
-    camera.yaw = -90.0f;      // Looking toward negative Z (into the atrium)
-    camera.pitch = -5.0f;     // Slight downward angle to see the structure
+    camera.position = glm::vec3(10, 2, 0);
+    camera.yaw = -180.0f;
+    camera.pitch = 7.0f;
     camera.updateCameraVectors();
-
-    std::cout << "Sponza scene loaded with " << entities.size() << " entities." << std::endl;
-    std::cout << "Sponza atrium configuration:" << std::endl;
-    std::cout << "  - Sponza atrium at proper architectural scale (10x original)" << std::endl;
-    std::cout << "  - Main overhead light positioned like sunlight (250.0 intensity)" << std::endl;
-    std::cout << "  - Two elevated fill lights (cool blue left, warm orange right)" << std::endl;
-    std::cout << "  - Front accent light for additional illumination" << std::endl;
-    std::cout << "  - Camera positioned for optimal architectural viewing" << std::endl;
-    std::cout << "  - Perfect for testing GI with complex geometry and dramatic lighting" << std::endl;
 } 
 /**
  * Load a glTF scene (e.g. glTF Sponza) via the GLTFLoader.

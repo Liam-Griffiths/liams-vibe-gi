@@ -62,12 +62,13 @@ public:
     std::unique_ptr<Mesh> floorMesh;                ///< Shared floor plane geometry
     std::unique_ptr<Mesh> sponzaMesh;               ///< Shared Sponza architecture model
 
+    std::unique_ptr<Mesh> lightMesh;
     GLTFModel gltfModel;                            ///< Owns geometry/materials/textures of a loaded glTF scene
 
     /**
      * Constructor - Initializes scene and loads default content
      */
-    Scene();
+    explicit Scene(SceneType initial = GLTF_SPONZA);
     
     /**
      * Scene Selection System

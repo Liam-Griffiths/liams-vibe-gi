@@ -14,6 +14,8 @@ Mesh::Mesh(std::vector<Vertex> verts) : vertices(verts) {
     if (!vertices.empty()) {
         glm::vec3 mn(vertices[0].Position), mx(vertices[0].Position);
         for (const auto& v : vertices) { mn = glm::min(mn, v.Position); mx = glm::max(mx, v.Position); }
+        boundsMin = mn;
+        boundsMax = mx;
         boundsCenter = (mn + mx) * 0.5f;
         float r = 0.0f;
         for (const auto& v : vertices) r = std::max(r, glm::length(v.Position - boundsCenter));
@@ -246,12 +248,11 @@ std::unique_ptr<Mesh> Mesh::loadFromOBJ(const std::string& filepath) {
             temp_texcoords.push_back(uv);
         }
         else if (prefix == "f") {
-            // Face (assuming triangulated faces)
-            std::string vertex1, vertex2, vertex3;
-            iss >> vertex1 >> vertex2 >> vertex3;
-            
-            // Parse each vertex (format: v/vt/vn or v//vn or just v)
-            for (const std::string& vertexStr : {vertex1, vertex2, vertex3}) {
+            // Retain every corner. Dropping the fourth vertex of OBJ quads
+            // leaves holes in both the visible mesh and the GI occupancy grid.
+            std::vector<Vertex> face;
+            std::string vertexStr;
+            while (iss >> vertexStr && vertexStr.front() != '#') {
                 int vertexIndex = -1;
                 int texcoordIndex = -1;
                 int normalIndex = -1;
@@ -303,7 +304,12 @@ std::unique_ptr<Mesh> Mesh::loadFromOBJ(const std::string& filepath) {
                 vertex.Tangent = glm::vec3(1.0f, 0.0f, 0.0f);
                 vertex.Bitangent = glm::vec3(0.0f, 0.0f, 1.0f);
                 
-                final_vertices.push_back(vertex);
+                face.push_back(vertex);
+            }
+            for (size_t i = 2; i < face.size(); ++i) {
+                final_vertices.push_back(face[0]);
+                final_vertices.push_back(face[i - 1]);
+                final_vertices.push_back(face[i]);
             }
         }
     }
@@ -316,7 +322,9 @@ std::unique_ptr<Mesh> Mesh::loadFromOBJ(const std::string& filepath) {
             if (i + 2 < final_vertices.size()) {
                 glm::vec3 v1 = final_vertices[i + 1].Position - final_vertices[i].Position;
                 glm::vec3 v2 = final_vertices[i + 2].Position - final_vertices[i].Position;
-                glm::vec3 normal = glm::normalize(glm::cross(v1, v2));
+                glm::vec3 normal = glm::cross(v1, v2);
+                if (glm::dot(normal, normal) < 1e-20f) continue;
+                normal = glm::normalize(normal);
                 
                 final_vertices[i].Normal = normal;
                 final_vertices[i + 1].Normal = normal;

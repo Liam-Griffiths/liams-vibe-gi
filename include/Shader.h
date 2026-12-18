@@ -51,7 +51,11 @@ public:
      * @param vertexPath   Path to vertex shader source file (.vert)
      * @param fragmentPath Path to fragment shader source file (.frag)
      */
-    Shader(const char* vertexPath, const char* fragmentPath);
+    Shader(const char* vertexPath, const char* fragmentPath, const char* geometryPath = nullptr);
+    explicit Shader(const char* computePath);
+    ~Shader();
+    Shader(const Shader&) = delete;
+    Shader& operator=(const Shader&) = delete;
 
     /**
      * Activate this shader program for rendering
@@ -112,16 +116,8 @@ public:
     void setMat4(const std::string &name, const glm::mat4 &mat) const;
 
 private:
-    /**
-     * Check shader compilation and program linking errors
-     * 
-     * Checks for compilation/linking errors and prints detailed
-     * error information to help debug shader issues.
-     * 
-     * @param shader Shader object ID to check
-     * @param type   Type of check ("PROGRAM", "VERTEX", "FRAGMENT")
-     */
-    void checkCompileErrors(unsigned int shader, std::string type);
+    void attach(const char* path, unsigned type);
+    void link();
 };
 
-#endif // SHADER_H 
+#endif

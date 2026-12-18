@@ -3,6 +3,12 @@
 #define SHADOWMAP_H
 
 #include <glm/glm.hpp>
+#include <vector>
+#include <utility>
+
+class Scene;
+class Mesh;
+class Shader;
 
 class ShadowMap {
 public:
@@ -15,6 +21,8 @@ public:
     ShadowMap();
     ~ShadowMap();
     
+    void update(const Scene&, Shader&, const glm::mat4& lightSpace);
+    void invalidate() { valid = false; }
     void bindForWriting();
     void bindForReading(unsigned int textureUnit);
     // orthoSize is the half-extent of the shadow frustum in world units. Sizing it to the
@@ -24,6 +32,9 @@ public:
     
 private:
     void setupShadowMap();
+    bool valid = false;
+    glm::mat4 lastMatrix{1};
+    std::vector<std::pair<Mesh*, glm::mat4>> casters, pending;
 };
 
 #endif // SHADOWMAP_H 

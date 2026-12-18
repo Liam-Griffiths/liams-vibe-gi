@@ -35,17 +35,26 @@ set(IMGUI_SOURCES
     third_party/imgui/backends/imgui_impl_opengl3.cpp
 )
 
-add_executable(vibe-gi ${SOURCES} ${SCRIPT_SOURCES} ${IMGUI_SOURCES} ${GLAD_SOURCES})
+list(REMOVE_ITEM SOURCES "${CMAKE_SOURCE_DIR}/src/main.cpp")
+add_library(renderer STATIC ${SOURCES} ${SCRIPT_SOURCES} ${GLAD_SOURCES})
+target_compile_definitions(renderer PUBLIC GLFW_INCLUDE_NONE)
+target_link_libraries(renderer PUBLIC OpenGL::GL glfw glm::glm ${CMAKE_DL_LIBS})
+add_executable(vibe-gi src/main.cpp ${IMGUI_SOURCES})
+target_link_libraries(vibe-gi PRIVATE renderer)
 
-# Prevent GLFW from including the system OpenGL headers so that the GLAD loader
-# (included via include/GLHeaders.h) is the single source of GL symbols and
-# include ordering does not matter.
-target_compile_definitions(vibe-gi PRIVATE GLFW_INCLUDE_NONE)
+# Keep shader-only edits in sync even when the executable does not relink.
+add_custom_target(copy_shaders ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${CMAKE_SOURCE_DIR}/shaders ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+add_dependencies(vibe-gi copy_shaders)
 
-target_link_libraries(vibe-gi OpenGL::GL glfw glm::glm ${CMAKE_DL_LIBS})
-add_custom_command(TARGET vibe-gi POST_BUILD
-                   COMMAND ${CMAKE_COMMAND} -E copy_directory
-                   ${CMAKE_SOURCE_DIR}/shaders $<TARGET_FILE_DIR:vibe-gi>/shaders)
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(gi-check tests/gi_check.cpp)
+    target_link_libraries(gi-check PRIVATE renderer)
+    add_test(NAME world_gi COMMAND gi-check)
+    set_tests_properties(world_gi PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+endif()
 
 # Create symlinks for asset directories
 add_custom_command(TARGET vibe-gi POST_BUILD

@@ -1,280 +1,79 @@
+# Vibe-GI · World-space radiance cascades
 
-# Vibe-GI: Experimental Radiance Cascades Implementation [WIP]
+An OpenGL 4.3 demo of one-bounce diffuse global illumination in a bounded 3D scene. Opaque surfaces contribute even when they are behind the camera. The field is deterministic and stays fixed while you walk around. You can switch off temporal anti-aliasing to inspect the raw lighting.
 
-**⚠️ EXPERIMENTAL VIBE CODING PROJECT ⚠️**
+![Sponza atrium with world-space GI](docs/captures/sponza.jpg)
 
-An experimental **"vibe coding"** implementation of the **Radiance Cascades** global illumination technique described in the paper:
+[Same view with GI off](docs/captures/direct.jpg) · [Cornell Box](docs/captures/cornell.jpg) · [Indirect lighting alone](docs/captures/indirect.jpg) · [Chess set](docs/captures/chess.jpg)
 
-> **"Radiance Cascades: A Novel Approach to Calculating Global Illumination [WIP]"**  
-> *by Alexander Sannikov*
+## Build and run
 
-## What is "Vibe Coding"?
+Use a C++17 compiler, CMake, OpenGL 4.3 core, GLFW and GLM. GLAD, Dear ImGui, cgltf and stb_image are included in the source tree or submodules. On Debian or Ubuntu the build dependencies are available as `build-essential cmake libglfw3-dev libglm-dev libgl1-mesa-dev`. Apple's native OpenGL implementation lacks compute shaders.
 
-This project is an experiment in **intuitive, exploratory programming** - implementing complex graphics algorithms through experimentation and iteration rather than strict engineering practices. Features are added based on "feel" and visual results rather than comprehensive planning.
-
-**This means:**
-- Code quality varies wildly
-- Features implemented based on curiosity rather than requirements
-- Bugs are features until proven otherwise
-- Documentation written after the fact (or not at all)
-- Performance optimizations are suggestions, not requirements
-
-This is a research prototype implementing concepts from Sannikov's paper. **Many features are incomplete, broken, or experimental.** This is not production-ready software.
-
-Captured on a Macbook Pro M1:
-
-https://github.com/user-attachments/assets/a51b0a0b-0d9b-4396-a30d-41c1cc8b7b08
-
-## Inspecting glass and reflections
-
-Press **1** to open the Cornell Box with reflections enabled. Press **F** to compare the mirror floor with its environment fallback. Adjust **Glass Refraction** to change how strongly the teapot distorts the room behind it. Press **7** to return to the atrium or **8** to inspect the chess pieces.
-
-Reflections trace opaque surfaces visible in the current frame. Off-screen objects and the forward-rendered glass do not appear in the mirror. Glass samples a single copy of the scene, so overlapping glass surfaces do not refract one another.
-
-## ⚠️ Current Status & Warnings
-
-### What's Working (Somewhat)
-- ✅ Screen-space global illumination (2–5 cascades)
-- ✅ Cornell box scene with proper lighting
-- ✅ Scene switching (keys 1–8)
-- ✅ Real-time camera controls
-- ✅ Multiple quality levels
-- ✅ Basic performance monitoring
-
-### What's Broken/Incomplete
-- ❌ **Frustum culling system** (too aggressive, disabled by default)
-- ❌ Temporal accumulation stability issues
-- ❌ TAA (Temporal Anti-Aliasing) - needs work
-- ❌ PBR material system - inconsistent 
-- ❌ Multi-light support - limited
-- ❌ Memory leaks and resource management
-- ❌ Cross-platform compatibility issues
-- ❌ Performance optimization needed
-- ❌ Shader errors on some systems
-
-### Known Issues
-- Shader compilation failures on certain configurations
-- **Legacy OBJ Sponza scene broken** - loads model but doesn't render/display properly
-- Performance drops in complex scenes
-- Culling system too aggressive (disabled by default)
-- Temporal filtering artifacts
-- Memory usage not optimized
-- Threading issues with input processing
-- Scene switching inconsistent - some scenes don't work
-
-## Original Paper Implementation
-
-This implementation attempts to follow the concepts outlined in Alexander Sannikov's **"Radiance Cascades"** paper. The core ideas being explored:
-
-- **Multi-scale radiance representation** across cascaded distance ranges
-- **Hierarchical light transport** from near-field to far-field
-- **Temporal accumulation** for stable convergence
-- **Angular and spatial sampling** strategies
-
-**Note**: This is an educational/research implementation and may not accurately reflect all aspects of the original paper. Many liberties have been taken, and numerous bugs exist.
-
-## Screenshots
-
-<img width="1280" height="798" alt="Screenshot 2025-07-17 at 21 10 57" src="https://github.com/user-attachments/assets/79c82bbc-cbbc-46fb-8631-318870a86068" />
-<img width="1280" height="798" alt="Screenshot 2025-07-17 at 21 11 43" src="https://github.com/user-attachments/assets/6a46fc1e-23bc-4de7-a3a5-743539cea269" />
-
-*Note: Screenshots may not reflect current state due to ongoing development.*
-
-## Controls
-
-### Scene Navigation
-- **WASD**: Camera movement
-- **Mouse**: Look around  
-- **1–8**: Switch between scenes:
-  - 1: Cornell Box with a mirror floor and spinning glass teapot
-  - 2: Teapot Lightbox (working)
-  - 3: Stone Floor PBR (partial)
-  - 4: Shadow Test (experimental)
-  - 5: Default Lightbox (working)
-  - 6: Sponza Overhead (legacy OBJ)
-  - 7: Sponza atrium (glTF, default)
-  - 8: A Beautiful Game (glTF chess set with glass)
-- **ESC**: Exit
-
-### Rendering Settings
-- **Z**: Cycle quality levels (2-5 cascades)
-- **G**: Toggle global illumination
-- **T**: Toggle SSAO
-- **F**: Toggle SSR (experimental)
-- **C**: Cycle anti-aliasing modes
-- **J**: Toggle frustum culling
-- **M**: Toggle ambient lighting
-- **V**: Toggle main light
-
-### Light Controls
-- **Arrow Keys**: Move light position
-- **K/L**: Light height
-- **O/P**: Light intensity  
-- **I/U**: Light radius
-
-### Debug
-- **X**: Show performance metrics
-- **R**: Reset temporal accumulation
-- **Space**: Pause/unpause
-
-## Build Instructions
-
-### Prerequisites
-
-#### macOS
-```bash
-brew install cmake glfw glm freetype
+```sh
+git submodule update --init --recursive
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+./build/vibe-gi
 ```
 
-#### Linux (Ubuntu/Debian)
-```bash
-sudo apt install build-essential cmake libglfw3-dev libglm-dev libfreetype6-dev libgl1-mesa-dev
+Run from the repository root so the shaders and models are on the relative asset paths. Windows multi-configuration builds can use `cmake --build build --config Release`. The glTF scenes use the files under `models/Sponza` and `models/ABeautifulGame`. The fetch scripts under `scripts/` can restore those assets.
+
+## Inspect the lighting
+
+Press **/** to isolate incident diffuse lighting. Press **H** to hide the panel. Move around Sponza and watch the build counter stay fixed. Move the light with the arrow keys to force new lighting. The panel reports the last completed GPU time for voxelization and the cascade solve. It excludes shadow rendering and the final composite. A cached frame reuses that value.
+
+| Keys | Action |
+| --- | --- |
+| WASD, mouse | Move and look |
+| Space, Esc | Release or capture the cursor, exit |
+| 1, 2, 3, 4 | Cornell Box, teapot lightbox, stone floor, shadow test |
+| 5, 6, 7, 8 | Default lightbox, legacy OBJ Sponza, glTF Sponza (default), A Beautiful Game |
+| G, /, Z | Toggle GI, isolate indirect light, cycle probe resolution |
+| Arrow keys, K/L | Move the light horizontally and vertically |
+| O/P, I/U | Change intensity and radius |
+| V, M, T, F | Toggle key light, ambient, SSAO and reflections |
+| C, R | Cycle AA modes, reset TAA history |
+| H, J, X | Toggle controls, toggle camera culling, print CPU profiling data |
+
+The Cornell Box enables screen-space reflections on entry. Its mirror floor reflects visible opaque geometry. The glass teapot samples the opaque scene after reflections. Overlapping glass layers and recursive reflections are unsupported.
+
+## How the solver works
+
+The design adapts sections 2.1–2.4 of C. M. J. Osborne and A. Sannikov, [*Radiance Cascades: A Novel High-Resolution Formal Solution for Multidimensional Non-LTE Radiative Transfer*](https://arxiv.org/abs/2408.14425v1). The demo uses RGB radiance, opaque voxel intersections and a sky boundary. It does not implement the paper's non-LTE solver.
+
+1. **Inject surface radiance.** Fit a padded cube around transformed scene bounds. Rasterize each triangle along its dominant axis at twice the voxel resolution. The fragment shader evaluates shadowed diffuse reflection and material emission. An atomic maximum selects a deterministic HDR sample per occupied cell. Black surfaces still block light.
+2. **Trace contiguous shells.** A 3D grid traversal visits cells in ray order. Equation 12 motivates doubling spatial spacing and angular resolution per axis at each level. The four ranges in base probe spacings are [0, 2), [2, 4), [4, 8) and [8, volume exit). They trace 24, 96, 384 and 1,536 directions per probe respectively.
+3. **Merge far to near.** The opaque form of equation 11 is `L = L_near + T_near * L_far`. A hit terminates transport. A clear interval reads the corresponding angular bin from the next level with trilinear spatial interpolation. Each bin stores four solid-angle-weighted children. Clamp coordinates within each tile to prevent unrelated directions from mixing.
+4. **Filter and gather.** The finest level integrates into six cosine-weighted lobes. Three separable passes smooth neighboring probes while testing for intervening solid voxels. The deferred composite offsets a surface sample toward free space, normalizes valid probe weights and blends three signed-axis lobes using the squared world normal.
+5. **Reuse stable results.** Camera movement and resize leave the grid and shadow cache intact. Changes to opaque transforms, material parameters, texture handles, light, shadow projection, sky or quality trigger a new solve. Scene switches explicitly invalidate both caches. When modifying texture or vertex contents in place, invalidate the affected caches and refresh mesh bounds as needed.
+
+The GI implementation lives in `src/RadianceCascades.cpp`, `shaders/voxel.*`, `shaders/cascade.comp` and `shaders/filter_probes.comp`. Screen-sized deferred buffers, SSAO, SSR and anti-aliasing are in `src/ScreenPasses.cpp`.
+
+## Cost and limitations
+
+| Preset | Finest probes | Voxels | GI textures |
+| --- | ---: | ---: | ---: |
+| Low | 16³ | 48³ | 0.80 MiB |
+| Performance | 24³ | 72³ | 2.69 MiB |
+| Balanced (default) | 32³ | 96³ | 6.38 MiB |
+| High | 40³ | 120³ | 12.45 MiB |
+| Ultra | 48³ | 144³ | 21.52 MiB |
+
+The allocations are one R32UI voxel grid and two RGBA16F directional atlases, totaling 204 bytes per finest-level probe. This excludes the shadow map, screen buffers, assets and driver overhead.
+
+The grid fits one bounded scene. Thin walls may leak, small emitters can be missed, and probes near an occluder can show bands. Animated opaque geometry and moving lights currently rebuild the entire volume. The grid can shift when geometry leaves the padded bounds. The solver handles one primary light plus emissive surfaces. It omits glass, caustics, specular transport and additional diffuse bounces. Measure moving-light and animated-object costs on the target GPU separately from cached frames.
+
+## Regression test
+
+`ctest --test-dir build --output-on-failure` runs a hidden OpenGL test. On a headless Linux machine with Mesa and GLFW 3.4 or newer, run
+
+```sh
+GI_HEADLESS=1 EGL_PLATFORM=surfaceless ctest --test-dir build --output-on-failure
 ```
 
-#### Linux (Fedora/RHEL)
-```bash
-sudo dnf install cmake gcc-c++ glfw-devel glm-devel freetype-devel mesa-libGL-devel
-```
+The test reads the GPU field directly. It checks vacuum, directional sky, emitter transport, occlusion, camera independence, deterministic rebuilds, mesh motion, material edits, light injection and finite results at all five resolutions.
 
-#### Windows (vcpkg)
-```cmd
-vcpkg install glfw3 glm freetype
-```
+## Vulkan portability check
 
-### Quick Start
-
-1. **Clone with submodules** (ImGui included):
-   ```bash
-   git clone --recursive <repository-url>
-   cd vibe-gi
-   ```
-   
-2. **Build and run** (Linux/macOS):
-   ```bash
-   # Development build
-   ./build.sh
-
-   # Optimized release build
-   ./build.sh release
-
-   # Build and immediately run
-   ./build.sh release run
-   ```
-
-3. **Manual build** (all platforms):
-   ```bash
-   mkdir build && cd build
-   cmake ..
-   make -j$(nproc)  # Linux
-   make -j$(sysctl -n hw.ncpu)  # macOS
-   ```
-
-### Windows Build
-   ```cmd
-   mkdir build && cd build
-   cmake .. -DCMAKE_TOOLCHAIN_FILE=path/to/vcpkg/scripts/buildsystems/vcpkg.cmake
-   cmake --build . --config Release
-   ```
-
-**Expected issues**: Shader compilation errors, performance problems, visual artifacts, issues with legacy OBJ Sponza.
-
-## Project Structure
-```
-vibe-gi/
-├── src/                   # Core implementation (incomplete)
-│   ├── main.cpp          # Main loop with threading issues
-│   ├── RadianceCascades.cpp # GI implementation (experimental)
-│   ├── Scene.cpp         # Scene management (basic)
-│   └── [other files]     # Various states of completion
-├── shaders/              # GLSL shaders (some broken)
-│   ├── rc_cascade.frag   # Core GI shader
-│   ├── ssao.frag         # SSAO shader
-│   └── [others]          # Mixed working/broken state
-├── include/              # Headers
-├── models/               # Test models (teapot, sponza, etc.)
-└── textures/             # Basic PBR textures
-```
-
-## Research & Learning Value
-
-This project serves as:
-- **Educational exploration** of radiance cascades concepts
-- **Reference implementation** for the Sannikov paper
-- **Testbed for GI techniques** (work in progress)
-- **Graphics programming learning** (with many bugs to fix)
-- **Experiment in "vibe-based" development** - intuitive programming approach
-
-### Vibe Coding Philosophy
-- **Code by feel**: Implement what seems right, optimize later (or never)
-- **Visual-first development**: If it looks good, it probably is good
-- **Embrace the jank**: Bugs often reveal interesting behaviors
-- **Documentation is optional**: Code should speak for itself (even if it doesn't)
-- **Performance is negotiable**: 15 FPS is cinematic, right?
-
-### Limitations for Learning
-- Code quality varies significantly (by design)
-- Documentation is incomplete (intentionally minimal)
-- Many best practices violated (features, not bugs)
-- Performance not optimized (character building)
-- Cross-platform support lacking (works on my machine™)
-
-## Technical Implementation Notes
-
-### Radiance Cascades (Experimental)
-The implementation attempts to follow the paper's concepts:
-
-```
-Cascade 0: Finest detail, highest resolution
-Cascade 1: Medium detail, 3/4 resolution  
-Cascade 2: Broader lighting, 1/2 resolution
-Cascade 3+: Progressive LOD reduction
-```
-
-**Issues**: Temporal stability, bandwidth problems, sampling artifacts.
-
-### Known Algorithm Problems
-- Angular sampling inconsistent across cascades
-- Temporal accumulation causes flickering
-- Distance range overlaps not handled well
-- Performance scaling poor with cascade count
-- Memory usage excessive
-
-## Contributing & Experimentation
-
-**This is a vibe coding research project** - contributions welcome but expect:
-- Broken builds on some systems (builds are suggestions)
-- Frequent API changes (consistency is overrated)
-- Incomplete documentation (code is self-documenting, right?)
-- Performance issues (optimization is for quitters)
-- Shader compilation failures (shaders have feelings too)
-- Commits with messages like "it works now" or "fixed the thing"
-- Features that exist because they seemed cool at 2 AM
-
-**Contributing Guidelines:**
-- Does it compile? Ship it.
-- Does it look cool? Definitely ship it.
-- Performance regression? That's tomorrow's problem.
-- Breaking changes? Every change is a breaking change if you're brave enough.
-
-Good for learning/experimentation, terrible for production use. Perfect for vibe coding.
-
-## Credits & References
-
-**Original Paper**: "Radiance Cascades: A Novel Approach to Calculating Global Illumination [WIP]" by Alexander Sannikov
-
-**Implementation**: Experimental research prototype exploring the paper's concepts
-
-**Third-party Libraries**:
-- OpenGL for rendering
-- GLFW for windowing
-- GLM for mathematics
-- ImGui for interface
-- stb_image for texture loading
-
-## Disclaimer
-
-This software is provided "as-is" for educational, research, and **vibe coding experimentation** purposes. Expect bugs, crashes, performance issues, incomplete features, and questionable architectural decisions. This is definitely not production software.
-
-The implementation may not accurately reflect the original paper's intent or methodology, but it might look cool while failing. Built with the philosophy that "working software" is a social construct.
-
-Use at your own risk for learning and experimentation only. Side effects may include: appreciation for robust software engineering practices, existential questions about code quality, and an urge to refactor everything. 
+With glslang and SPIRV-Tools installed, run `bash scripts/check_gi_spirv.sh` to compile and validate the three voxelization stages and three compute stages as individual Vulkan SPIR-V modules. The script remaps storage images and assigns a default uniform block. The runtime uses OpenGL. A Vulkan port still needs shared pipeline layouts, resource and synchronization code, presentation and GPU testing.

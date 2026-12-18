@@ -24,6 +24,7 @@ public:
     // Local-space bounding sphere (computed from vertices). Used for frustum culling so it
     // reflects the actual geometry rather than just the entity transform.
     glm::vec3 boundsCenter{0.0f};
+    glm::vec3 boundsMin{0.0f}, boundsMax{0.0f};
     float boundsRadius{1.0f};
 
     Mesh(std::vector<Vertex> verts);

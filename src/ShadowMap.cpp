@@ -4,6 +4,11 @@
 #include "../include/GLHeaders.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
+#include "Scene.h"
+#include "Shader.h"
+#include "MeshComponent.h"
+#include "MaterialComponent.h"
+#include "TransformComponent.h"
 
 ShadowMap::ShadowMap() {
     setupShadowMap();
@@ -41,6 +46,31 @@ void ShadowMap::setupShadowMap() {
     }
     
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void ShadowMap::update(const Scene& scene, Shader& shader, const glm::mat4& lightSpace) {
+    // Neither direct shadows nor the light injected into the world grid may
+    // depend on camera visibility. Keep the map while its inputs are unchanged.
+    pending.clear();
+    for (const auto& entity : scene.entities) {
+        auto* material = entity->getComponent<MaterialComponent>();
+        if (material && material->material && material->material->isTransparent()) continue;
+        auto* mesh = entity->getComponent<MeshComponent>();
+        auto* transform = entity->getComponent<TransformComponent>();
+        if (mesh && mesh->mesh && transform)
+            pending.emplace_back(mesh->mesh, transform->getModelMatrix());
+    }
+    if (valid && lastMatrix == lightSpace && casters == pending) return;
+    casters.swap(pending);
+    shader.use();
+    shader.setMat4("lightSpaceMatrix", lightSpace);
+    bindForWriting();
+    for (const auto& caster : casters) {
+        shader.setMat4("model", caster.second);
+        caster.first->Draw(shader.ID);
+    }
+    lastMatrix = lightSpace;
+    valid = true;
 }
 
 void ShadowMap::bindForWriting() {
